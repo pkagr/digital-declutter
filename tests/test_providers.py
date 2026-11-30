@@ -336,3 +336,32 @@ def test_onedrive_upload_sets_dates_chunks_and_fills_an_album(settings, monkeypa
     for _ in range(5):
         fresh.call("GET", "/me/drive/root:/Pictures", ok=(200, 404))
     assert len(tokens) == 1  # the saved sign-in is read once, not per request
+
+
+def test_onedrive_folder_listing_uses_one_request_and_pages_only_big_folders(settings, monkeypatch):
+    from types import SimpleNamespace
+
+    from declutter.providers import onedrive, outlook
+    monkeypatch.setattr(outlook, "silent_token", lambda *a, **k: "tok")
+    calls = []
+
+    class Graph:
+        def request(self, method, url, headers=None, **kw):
+            calls.append(url)
+            if "$expand" in url and "Big" not in url:
+                body = {"name": "Docs", "folder": {"childCount": 3},
+                        "children": [{"name": "b", "folder": {}}, {"name": "A", "folder": {}}, {"name": "f.pdf"}]}
+            elif "$expand" in url:  # a folder with more items than the expanded list holds
+                body = {"name": "Big", "folder": {"childCount": 3}, "children": [{"name": "x", "folder": {}}]}
+            elif "skip" not in url:
+                body = {"value": [{"name": "x", "folder": {}}, {"name": "p.jpg"}], "@odata.nextLink": url + "&skip"}
+            else:
+                body = {"value": [{"name": "y", "folder": {}}]}
+            return SimpleNamespace(status_code=200, headers={}, json=lambda b=body: b, text="")
+
+    drive = onedrive.OneDrive(settings, "cid", session=Graph())
+    here, subs = drive.folders("Docs")
+    assert [s["name"] for s in subs] == ["A", "b"] and len(calls) == 1 and "children" not in here
+    calls.clear()
+    _, subs = drive.folders("Big")
+    assert [s["name"] for s in subs] == ["x", "y"] and len(calls) == 3

@@ -62,7 +62,10 @@ class OneDrive:
         return self._local.session
 
     def signed_in(self) -> bool:
-        return bool(outlook.silent_token(self.settings, self.client_id, SCOPES))
+        try:
+            return bool(self._token())
+        except OneDriveSignInNeeded:
+            return False
 
     def _token(self, fresh: bool = False) -> str:
         """Reading the saved sign-in takes ~0.4 s, so the access token is kept in memory and reused."""
@@ -117,15 +120,22 @@ class OneDrive:
         return item or {}
 
     def folders(self, path: str = "") -> tuple[dict, list[dict]]:
-        """The folder at path ("" = top of OneDrive) and its sub-folders, sorted by name."""
+        """The folder at path ("" = top of OneDrive) and its sub-folders, sorted by name.
+
+        One request: the folder with its children expanded. Only if the folder holds more items than
+        that returns (very large folders) are the rest fetched page by page."""
         base = f"/me/drive/root:/{item_path(path)}:" if path.strip("/") else "/me/drive/root"
-        here = self.call("GET", f"{base}?$select=id,name,webUrl,folder").json()
-        url = f"{base}/children?$select=id,name,folder,size,webUrl&$top=200"
-        subs: list[dict] = []
-        while url:
-            body = self.call("GET", url).json()
-            subs += [c for c in body.get("value", []) if "folder" in c]
-            url = body.get("@odata.nextLink", "")
+        here = self.call("GET", f"{base}?$select=id,name,webUrl,folder"
+                                "&$expand=children($select=id,name,folder)").json()
+        children = here.pop("children", None) or []
+        total = (here.get("folder") or {}).get("childCount", len(children))
+        if len(children) < total:
+            children, url = [], f"{base}/children?$select=id,name,folder&$top=1000"
+            while url:
+                body = self.call("GET", url).json()
+                children += body.get("value", [])
+                url = body.get("@odata.nextLink", "")
+        subs = [c for c in children if "folder" in c]
         return here, sorted(subs, key=lambda c: c["name"].lower())
 
     def create_folder(self, parent: str, name: str) -> dict:

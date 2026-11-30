@@ -20,7 +20,7 @@ import time
 import uuid
 import zipfile
 from collections import OrderedDict
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, as_completed, wait
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from html import escape
@@ -866,6 +866,7 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
                 result += f", and to the album “{album}”"
             elif not album:
                 runner.current.url = folder_url
+            drive_cache["folders"].pop(folder, None)  # it has new files now
             if uploaded:
                 store.log_action(conn, "copy", f"{description} -> OneDrive {folder}", uploaded, size)
             if no_files:
@@ -1493,7 +1494,59 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
             raise HTTPException(400, "Bad folder")
         return "/".join(p for p in parts if p)
 
-    def onedrive_pane(request: Request, path: str = "", error: str = ""):
+    drive_cache: dict = {"key": "", "drive": None, "folders": {}, "loading": {}}
+    drive_lock = threading.Lock()
+    FOLDER_TTL = 60.0
+    prefetch_pool = ThreadPoolExecutor(6)
+
+    def shared_drive(client_id: str):
+        """One OneDrive client for the whole app: the sign-in stays in memory and connections stay open."""
+        if drive_cache["key"] != client_id or drive_cache["drive"] is None:
+            drive_cache.update(key=client_id, drive=onedrive.OneDrive(settings, client_id), folders={}, loading={})
+        return drive_cache["drive"]
+
+    def _load_folder(drive, path: str):
+        try:
+            here, subs = drive.folders(path)
+            drive_cache["folders"][path] = (time.time(), here, subs)
+            return here, subs
+        finally:
+            with drive_lock:
+                drive_cache["loading"].pop(path, None)
+
+    def folder_future(drive, path: str, fresh: bool = False):
+        """A future for the folder's listing: cached, already loading (shared), or started now."""
+        with drive_lock:
+            hit = drive_cache["folders"].get(path)
+            if hit and not fresh and time.time() - hit[0] < FOLDER_TTL:
+                done: Future = Future()
+                done.set_result((hit[1], hit[2]))
+                return done
+            loading = drive_cache["loading"].get(path)
+            if loading is None:
+                loading = drive_cache["loading"][path] = prefetch_pool.submit(_load_folder, drive, path)
+            return loading
+
+    def cached_folders(drive, path: str, fresh: bool = False):
+        future = folder_future(drive, path, fresh)
+        if future.cancel():  # still queued behind background loads: the user is waiting, so load it now
+            with drive_lock:  # others asking meanwhile share this load
+                drive_cache["loading"][path] = future = Future()
+            try:
+                result = _load_folder(drive, path)
+            except BaseException as exc:
+                future.set_exception(exc)
+                raise
+            future.set_result(result)
+            return result
+        return future.result(timeout=120)
+
+    def prefetch_folders(drive, path: str, subs: list[dict]) -> None:
+        """Load the sub-folders in the background, so opening one is instant."""
+        for f in subs[:40]:
+            folder_future(drive, f"{path}/{f['name']}" if path else f["name"])
+
+    def onedrive_pane(request: Request, path: str = "", error: str = "", fresh: bool = False):
         move_tab["tab"] = "onedrive"
         client_id = load_env(settings.env_path).get("OUTLOOK_CLIENT_ID", "")
         ctx = {"od_path": path, "error": error, "client_id": client_id, "signing_in": None, "ready": False,
@@ -1508,12 +1561,13 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
         elif onedrive_sign_in:
             ctx["signing_in"] = onedrive_sign_in["flow"]
             return render(request, "_dest_onedrive.html", **ctx)
-        drive = onedrive.OneDrive(settings, client_id)
+        drive = shared_drive(client_id)
         try:
             if not drive.signed_in():
                 return render(request, "_dest_onedrive.html", **ctx)
-            ctx["od_here"], ctx["subs"] = drive.folders(path)
+            ctx["od_here"], ctx["subs"] = cached_folders(drive, path, fresh)
             ctx["ready"] = True
+            prefetch_folders(drive, path, ctx["subs"])
         except Exception as exc:  # noqa: BLE001 - e.g. a folder that was deleted meanwhile
             ctx["error"] = str(exc)
             if path:
@@ -1523,8 +1577,8 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
         return render(request, "_dest_onedrive.html", **ctx)
 
     @app.get("/move/onedrive", response_class=HTMLResponse)
-    def move_onedrive(request: Request, path: str = ""):
-        return onedrive_pane(request, clean_path(path))
+    def move_onedrive(request: Request, path: str = "", fresh: bool = False):
+        return onedrive_pane(request, clean_path(path), fresh=fresh)
 
     @app.get("/move/account/tab", response_class=HTMLResponse)
     def move_account_tab(request: Request):
@@ -1550,10 +1604,10 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
         if not name or len(name) > 100 or any(c in name for c in '\\/:*?"<>|#%') or name in (".", ".."):
             return onedrive_pane(request, path, 'Folder names can\'t be empty or contain \\ / : * ? " < > | # %.')
         try:
-            onedrive.OneDrive(settings, load_env(settings.env_path).get("OUTLOOK_CLIENT_ID", "")).create_folder(
-                path, name)
+            shared_drive(load_env(settings.env_path).get("OUTLOOK_CLIENT_ID", "")).create_folder(path, name)
         except Exception as exc:  # noqa: BLE001
             return onedrive_pane(request, path, str(exc))
+        drive_cache["folders"].pop(path, None)  # the parent now has one more sub-folder
         return onedrive_pane(request, f"{path}/{name}" if path else name)
 
     @app.post("/move/onedrive/plan", response_class=HTMLResponse, dependencies=[Depends(csrf)])

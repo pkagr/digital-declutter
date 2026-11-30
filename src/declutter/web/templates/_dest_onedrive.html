@@ -30,6 +30,7 @@
     <a href="#" hx-get="/move/onedrive" hx-target="#dest" hx-swap="outerHTML">OneDrive</a>
     {% for p, name in crumbs %} › <a href="#" hx-get="/move/onedrive?path={{ p|urlencode }}" hx-target="#dest" hx-swap="outerHTML">{{ name }}</a>{% endfor %}
     {% if od_here.webUrl %} · <a href="{{ od_here.webUrl }}" target="_blank" rel="noopener">open ↗</a>{% endif %}
+    · <a href="#" title="Refresh" hx-get="/move/onedrive?path={{ od_path|urlencode }}&fresh=1" hx-target="#dest" hx-swap="outerHTML">↻</a>
   </nav>
   <p class="muted small droptip">Drop mail on a folder to save its attachments there. <strong>⇢</strong> sends the selected mails.</p>
   <ul class="folders">

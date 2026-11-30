@@ -237,3 +237,8 @@ header .badge .muted { color: inherit; }
 .odplan fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .odplan legend { font-weight: 600; font-size: 13px; padding: 0 4px; }
 form.stack .odplan label.choice, .odplan label.choice { flex-direction: row; display: block; font-weight: normal; margin: 4px 0; }
+/* OneDrive pane: instant feedback while a folder opens */
+.destpane:has(.htmx-request) .folders { opacity: .55; transition: opacity .15s; }
+.folderopen.htmx-request::after, .crumbs a.htmx-request::after, .desttabs button.htmx-request::after {
+  content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 6px; vertical-align: -1px;
+  border: 2px solid #c7d2fe; border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
