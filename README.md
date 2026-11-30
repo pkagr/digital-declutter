@@ -2,14 +2,17 @@
 
 **Free up space in Gmail — safely, on your own computer.** digital-declutter scans your mailbox, shows
 what is taking the space, suggests what to clean up (and explains why), and moves nothing until you
-review and confirm. It can also move mail you want to keep to another account (Hotmail, Yahoo, iCloud…)
-and save the photos buried in old mail to a zip or a OneDrive album.
+review and confirm. Drag a mail, a conversation, a label or a sender onto a OneDrive folder: the
+attachments are uploaded and replaced in the mail with inline links, so the conversation stays in Gmail
+while the space is freed. It can also move mail you want to keep to another account (Hotmail, Yahoo,
+iCloud…) and save the photos buried in old mail to a zip or a OneDrive album.
 
 ![Suggestions](docs/screenshots/suggestions.png)
 
 - **Fast:** scans ~100,000 mails in minutes; you can start cleaning while it runs.
 - **Explainable:** every suggestion says why (“92% Promotions, has unsubscribe”, “looks like a bank”).
   The rules are a text file you can extend.
+- **Keep the mail, lose the weight:** big attachments go to OneDrive; the mail keeps a link to each file.
 - **Safe:** review before anything changes, Trash first (recoverable 30 days), starred mail never touched.
 - **Private:** runs on `127.0.0.1`; your data stays in one folder on your computer.
 
