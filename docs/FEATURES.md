@@ -43,6 +43,9 @@ Everything digital-declutter can do today. It runs on your own computer as a sma
 - **Fast selection:** click, drag across rows, Shift-click a range, or one-click filters (over 5 MB,
   50+ mails, nothing in two years, has unsubscribe). A bar shows the running count and size, and
   selections survive moving between pages.
+- **Sort by any column:** click a heading on any table (▲/▼); sizes, counts, dates and year spans sort by
+  value. On long lists the page only partly shows, sorting by size, count or date asks the server, so
+  nothing is missed.
 - **Drill down:** from a sender or domain to its topics and to individual mails.
 - **Read before deciding:** open any mail to see its text, pictures (gallery) and attachments, and act
   on that mail, its conversation, its sender or its domain from one panel. Quick preview with ← →

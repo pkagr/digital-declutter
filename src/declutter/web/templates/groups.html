@@ -18,8 +18,8 @@
   <input type="text" name="q" value="{{ q }}" placeholder="Search sender or name">
   <button type="submit">Filter</button>
 </form>
-<div class="scroll"><table>
-  <thead><tr><th>{{ by|capitalize }}</th><th class="num">Mails</th><th class="num">Size</th><th class="hide-sm">Years</th>
+<div class="scroll"><table {{ "data-truncated" if rows|length == 100 }}>
+  <thead><tr><th>{{ by|capitalize }}</th><th class="num" data-server-desc="count">Mails</th><th class="num" data-server-desc="size">Size</th><th class="hide-sm" data-server-desc="recent">Years</th>
     <th>Suggestion</th><th></th></tr></thead>
   <tbody id="group-rows">{% include "_group_rows.html" %}</tbody>
 </table></div>

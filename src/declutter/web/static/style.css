@@ -242,3 +242,9 @@ form.stack .odplan label.choice, .odplan label.choice { flex-direction: row; dis
 .folderopen.htmx-request::after, .crumbs a.htmx-request::after, .desttabs button.htmx-request::after {
   content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 6px; vertical-align: -1px;
   border: 2px solid #c7d2fe; border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+/* sortable column headings */
+th[data-sortable] { cursor: pointer; user-select: none; white-space: nowrap; }
+th[data-sortable]:hover { color: var(--ink); }
+th[data-sortable]::after { content: " ↕"; opacity: .3; font-size: 10px; }
+th[data-sorted="asc"]::after { content: " ▲"; opacity: .8; }
+th[data-sorted="desc"]::after { content: " ▼"; opacity: .8; }

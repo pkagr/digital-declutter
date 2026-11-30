@@ -544,3 +544,99 @@ document.body.addEventListener("mail-unstarred", (e) => {
     });
   }
 });
+
+// ---------------------------------------------------------------- click a column heading to sort
+// Works on every table. Sizes ("6.2 MB"), counts ("1,234"), dates and year spans ("2004–2026") sort by
+// value; text alphabetically. First click: largest/newest first for numbers and dates, A→Z for text.
+// When a page shows only part of a long list (data-truncated), headings that the server can sort by
+// (data-server-desc / data-server-asc) reload the page sorted by the server instead, so nothing is missed.
+const UNITS = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 };
+
+function headerRow(table) {
+  if (table.tHead && table.tHead.rows[0]) return table.tHead.rows[0];
+  const first = table.rows[0];
+  return first && first.querySelector("th") ? first : null;
+}
+
+function sortValue(cell) {
+  if (!cell) return { kind: 2, v: "" };
+  if (cell.dataset.sort !== undefined) {
+    const n = Number(cell.dataset.sort);
+    return Number.isNaN(n) ? { kind: 1, v: cell.dataset.sort.toLowerCase() } : { kind: 0, v: n };
+  }
+  const text = cell.textContent.replace(/\s+/g, " ").trim();
+  let m = text.match(/^([\d.,]+)\s*(B|KB|MB|GB|TB)\b/);
+  if (m) return { kind: 0, v: parseFloat(m[1].replace(/,/g, "")) * UNITS[m[2]] };
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return { kind: 1, v: text };
+  m = text.match(/^(\d{4})\s*[–-]\s*(\d{4})$/) || text.match(/^(\d{4})$/);
+  if (m) return { kind: 0, v: Number(m[2] || m[1]) * 10000 + Number(m[1]) };
+  if (/^-?[\d,]+(\.\d+)?$/.test(text)) return { kind: 0, v: parseFloat(text.replace(/,/g, "")) };
+  return { kind: 1, v: text.toLowerCase() };
+}
+
+function markSortable(root) {
+  (root || document).querySelectorAll("table:not([data-nosort])").forEach((table) => {
+    const head = headerRow(table);
+    if (!head) return;
+    [...head.cells].forEach((th) => {
+      if (th.classList.contains("chk") || !th.textContent.trim() || th.dataset.nosort !== undefined) return;
+      th.dataset.sortable = "";
+      th.title = th.title || "Click to sort";
+    });
+    // Show the server's current order on headings that map to it.
+    const sort = new URLSearchParams(location.search).get("sort");
+    if (sort) {
+      head.querySelectorAll("[data-server-desc], [data-server-asc]").forEach((th) => {
+        if (th.dataset.serverDesc === sort) th.dataset.sorted = "desc";
+        if (th.dataset.serverAsc === sort) th.dataset.sorted = "asc";
+      });
+    }
+  });
+}
+document.addEventListener("DOMContentLoaded", () => markSortable());
+document.body.addEventListener("htmx:afterSettle", (e) => markSortable(e.detail.elt));
+
+document.addEventListener("click", (e) => {
+  const th = e.target.closest("th[data-sortable]");
+  if (!th || e.target.closest("input, button, a, select")) return;
+  const table = th.closest("table");
+  const head = headerRow(table);
+  const col = [...head.cells].indexOf(th);
+  const bodyRows = [...table.rows].filter((r) => r !== head && r.parentElement !== table.tHead);
+  // Rows that belong to the row above (expanded details) move with it; rows that don't fill the
+  // table (e.g. "Load more", "Nothing here") stay at the end.
+  const units = [];
+  const tail = [];
+  for (const row of bodyRows) {
+    if (row.classList.contains("detail") && units.length) units[units.length - 1].push(row);
+    else if (row.cells.length < head.cells.length && row.cells.length <= 1) tail.push(row);
+    else units.push([row]);
+  }
+  if (units.length < 2 && !table.dataset.truncated) return;
+  const sample = units.map((u) => sortValue(u[0].cells[col])).find((v) => v.v !== "");
+  const numeric = sample && sample.kind === 0;
+  const isDate = sample && /^\d{4}-\d{2}-\d{2}/.test(String(sample.v));
+  const dir = th.dataset.sorted ? (th.dataset.sorted === "desc" ? "asc" : "desc") : (numeric || isDate ? "desc" : "asc");
+
+  const server = dir === "desc" ? th.dataset.serverDesc : th.dataset.serverAsc;
+  if (table.dataset.truncated !== undefined && server) {
+    const url = new URL(location.href);
+    url.searchParams.set("sort", server);
+    url.searchParams.delete("page");
+    location.assign(url);
+    return;
+  }
+
+  const sign = dir === "asc" ? 1 : -1;
+  units.sort((a, b) => {
+    const x = sortValue(a[0].cells[col]);
+    const y = sortValue(b[0].cells[col]);
+    if (x.kind !== y.kind) return x.kind - y.kind;  // numbers before text before empty
+    return (x.v < y.v ? -1 : x.v > y.v ? 1 : 0) * sign;
+  });
+  const parent = bodyRows[0].parentElement;
+  for (const unit of units) for (const row of unit) parent.append(row);
+  for (const row of tail) parent.append(row);
+  head.querySelectorAll("[data-sorted]").forEach((h) => { delete h.dataset.sorted; });
+  th.dataset.sorted = dir;
+});

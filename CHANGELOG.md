@@ -15,6 +15,7 @@ First release.
   and a one-click confirmation (the command line asks you to type TRASH). Trash a whole label.
 - **Attachments to OneDrive:** drag mail onto a OneDrive folder; upload all attachments or only photos
   and videos, then replace them in Gmail with OneDrive links (mail kept, space freed), keep, or trash.
+- **Sort by column** on every table (click a heading; server-side for long lists).
 - **Unstar:** per mail, in the preview, or all starred mail from a sender, so it can be cleaned up.
 - **Empty Trash:** the only permanent action, after a review; resilient for very large Trash folders.
 - **Move to another account:** two-pane page; drag Gmail mail (rows, a label or a sender) onto folders of

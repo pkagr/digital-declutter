@@ -60,9 +60,9 @@
         <button type="button" data-quick="none">None</button>
         <span class="muted small hint">then <strong>drag the selected rows</strong> onto a folder →</span>
       </div>
-      <div class="scroll"><table class="pick">
+      <div class="scroll"><table class="pick" {{ "data-truncated" if total[0] > rows|length }}>
         <thead><tr><th class="chk"><input type="checkbox" title="Select all" data-check-all="pick"></th>
-          <th>Date</th><th class="num">Size</th><th>Subject</th>{% if kind != "sender" %}<th class="hide-sm">From</th>{% endif %}</tr></thead>
+          <th data-server-desc="newest" data-server-asc="oldest">Date</th><th class="num" data-server-desc="size">Size</th><th>Subject</th>{% if kind != "sender" %}<th class="hide-sm">From</th>{% endif %}</tr></thead>
         <tbody>
         {% for m in rows %}
         {% set starred = ',STARRED,' in m.labels %}
