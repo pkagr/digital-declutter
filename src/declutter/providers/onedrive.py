@@ -7,6 +7,7 @@ itself carries no date.
 """
 from __future__ import annotations
 
+import threading
 import time
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -17,6 +18,8 @@ from . import outlook
 GRAPH = "https://graph.microsoft.com/v1.0"
 SCOPES = ["Files.ReadWrite"]
 CHUNK = 320 * 1024 * 16  # 5 MiB; Graph wants upload chunks in multiples of 320 KiB
+BATCH = 20  # requests per Graph $batch call (Graph's limit)
+TOKEN_TTL = 30 * 60  # reuse an access token this long (they last about an hour)
 HEADERS = {"X-FROM": "digital-declutter"}
 
 
@@ -43,27 +46,49 @@ class OneDrive:
         import requests
 
         self.settings, self.client_id = settings, client_id
-        self.http = session or requests.Session()
+        self._session = session
+        self._local = threading.local()
+        self._requests = requests
+        self._lock = threading.Lock()
+        self._token_value, self._token_at = "", 0.0
+
+    @property
+    def http(self):
+        """One HTTP session per thread (uploads run in parallel), unless a test passes its own."""
+        if self._session is not None:
+            return self._session
+        if not hasattr(self._local, "session"):
+            self._local.session = self._requests.Session()
+        return self._local.session
 
     def signed_in(self) -> bool:
         return bool(outlook.silent_token(self.settings, self.client_id, SCOPES))
 
-    def _token(self) -> str:
-        token = outlook.silent_token(self.settings, self.client_id, SCOPES)
-        if not token:
-            raise OneDriveSignInNeeded("Sign in to OneDrive first.")
-        return token
+    def _token(self, fresh: bool = False) -> str:
+        """Reading the saved sign-in takes ~0.4 s, so the access token is kept in memory and reused."""
+        with self._lock:
+            if fresh or not self._token_value or time.time() - self._token_at > TOKEN_TTL:
+                token = outlook.silent_token(self.settings, self.client_id, SCOPES)
+                if not token:
+                    raise OneDriveSignInNeeded("Sign in to OneDrive first.")
+                self._token_value, self._token_at = token, time.time()
+            return self._token_value
 
     def call(self, method: str, url: str, *, auth: bool = True, ok=(200, 201, 202, 204), **kwargs):
         """One Graph request, waiting and retrying when Microsoft asks to slow down."""
         if not url.startswith("http"):
             url = GRAPH + url
         extra = kwargs.pop("headers", {})
+        refreshed = False
         for attempt in range(6):
             headers = dict(HEADERS, **extra)
             if auth:
                 headers["Authorization"] = f"Bearer {self._token()}"
             resp = self.http.request(method, url, headers=headers, timeout=120, **kwargs)
+            if resp.status_code == 401 and auth and not refreshed:  # token expired early: get a new one
+                self._token(fresh=True)
+                refreshed = True
+                continue
             if resp.status_code in (429, 500, 502, 503, 504) and attempt < 5:
                 time.sleep(min(60, int(resp.headers.get("Retry-After", 2 ** attempt))))
                 continue
@@ -126,7 +151,15 @@ class OneDrive:
             album = self.call("POST", "/me/drive/bundles", json={
                 "name": name, "@microsoft.graph.conflictBehavior": "rename",
                 "bundle": {"album": {}}, "children": [{"id": first}]}).json()
-        for item_id in rest:
-            self.call("POST", f"/me/drive/bundles/{album['id']}/children", json={"id": item_id},
-                      ok=(200, 201, 204, 409))  # 409: already in the album
+        # Add the rest 20 at a time with Graph's $batch (one request each would take minutes).
+        for start in range(0, len(rest), BATCH):
+            requests_ = [{"id": str(i), "method": "POST", "url": f"/me/drive/bundles/{album['id']}/children",
+                          "body": {"id": item_id}, "headers": {"Content-Type": "application/json"}}
+                         for i, item_id in enumerate(rest[start:start + BATCH])]
+            replies = self.call("POST", "/$batch", json={"requests": requests_}).json().get("responses", [])
+            failed = [r for r in replies if r.get("status", 500) >= 400 and r.get("status") != 409]  # 409: already in
+            if failed:
+                first = failed[0]
+                detail = (first.get("body") or {}).get("error", {}).get("message", first.get("status"))
+                raise OneDriveError(f"Could not add {len(failed)} photos to the album: {detail}")
         return album

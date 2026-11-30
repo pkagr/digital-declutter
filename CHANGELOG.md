@@ -20,5 +20,5 @@ First release.
 - **Photos & videos:** one-click zip of every photo and video in a mail, or across many selected mails
   (background job, files named by date).
 - **Send to OneDrive:** upload a mail's photos and videos into a OneDrive album, dated by when they were
-  taken; no duplicates on reruns.
+  taken; no duplicates on reruns. Uploads and Gmail fetches run 6 at a time; album adds are batched.
 - **`declutter demo`:** a synthetic mailbox for trying the tool.

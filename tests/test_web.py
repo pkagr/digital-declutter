@@ -519,3 +519,50 @@ def test_send_photos_to_a_onedrive_album_once(app_client, settings, monkeypatch)
     token = next(t for t, p in app.state.plans.items() if p.action == "onedrive")
     client.post(f"/onedrive/send/{token}", data={"album": "Trip / 2007"})
     assert "already there" in wait_job(app).result and not [s for s in sent if s[0] != "folder"]
+
+
+def test_onedrive_uploads_run_in_parallel(app_client, settings, monkeypatch, db):
+    import threading
+
+    from declutter.providers import onedrive
+    from declutter.util import save_env
+    client, api, app = app_client
+    api.get_full = _media_message  # 2 photos/videos per mail
+    api.get_attachment = lambda mid, att: b"v" * 50000
+    save_env(settings.env_path, {"OUTLOOK_CLIENT_ID": "00000000-0000-0000-0000-000000000001"})
+    for i in range(6):
+        db.execute("INSERT INTO messages (id, sender_email, domain, subject, internal_ts, size, labels) "
+                   "VALUES (?, 'p@x.example', 'x.example', 'pics', 0, 1, ',INBOX,')", (f"m{i}",))
+    db.commit()
+    active, peak, lock = [0], [0], threading.Lock()
+
+    class SlowDrive:
+        def __init__(self, *a, **k):
+            pass
+
+        def signed_in(self):
+            return True
+
+        def ensure_folder(self, path):
+            pass
+
+        def upload(self, folder, name, data, when):
+            with lock:
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+            time.sleep(0.15)
+            with lock:
+                active[0] -= 1
+            return {"id": name}
+
+        def add_to_album(self, name, ids):
+            return {"webUrl": ""}
+
+    monkeypatch.setattr(onedrive, "OneDrive", SlowDrive)
+    client.post("/onedrive/dialog", data={"kind": "ids", "ids": ",".join(f"m{i}" for i in range(6))})
+    token = next(t for t, p in app.state.plans.items() if p.action == "onedrive")
+    started = time.time()
+    client.post(f"/onedrive/send/{token}", data={"album": "Pics"})
+    job = wait_job(app)
+    assert job.state == "done" and "Uploaded 12 photos" in job.result, job.result
+    assert peak[0] > 1 and time.time() - started < 12 * 0.15  # several at once, faster than one by one

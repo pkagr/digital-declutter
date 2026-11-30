@@ -19,6 +19,7 @@ import time
 import uuid
 import zipfile
 from collections import OrderedDict
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -34,10 +35,11 @@ from ..config import Settings
 from ..providers import gmail_imap, onedrive, other_account, outlook
 from ..providers.base import Stopped, check_stop
 from ..providers.gmail_api import AuthError, GmailApi
-from ..util import human_size, load_env, save_env, subject_topic
+from ..util import chunked, human_size, load_env, save_env, subject_topic
 
 HERE = Path(__file__).parent
 MEDIA_LIMIT = 5000  # mails per photo/video download
+MEDIA_WORKERS = 6  # parallel Gmail fetches / OneDrive uploads; well within both services' limits
 GOOGLE_HINT = "If a Google sign-in tab opened in your browser, finish it there (first time only)."
 PLAN_TTL = 15 * 60
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
@@ -561,26 +563,63 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
         return (state.api.get_attachment(message_id, body["attachmentId"]) if body.get("attachmentId")
                 else viewer.b64url(body.get("data", "")))
 
+    def media_parts(raw: dict) -> list[tuple[dict, dict]]:
+        """(summary, raw part) for each photo or video in a full message."""
+        out = []
+        for p in viewer.parse_message(raw)["parts"]:
+            part = viewer.find_part(raw, p["part_id"]) if viewer.is_media(p) else None
+            if part is not None:
+                out.append((p, part))
+        return out
+
+    def zip_media(zf: zipfile.ZipFile, name: str, data: bytes, ts: int | None) -> None:
+        # Each file carries when the photo was taken (else the mail's date) instead of today's date,
+        # so photo apps (OneDrive, Apple Photos) put it in the right place once unzipped.
+        shot = viewer.photo_taken(data)
+        stamp = shot.timetuple()[:6] if shot else time.localtime(max(ts, 315532800) if ts else time.time())[:6]
+        # Photos and videos are already compressed; storing them is as small and much faster.
+        zf.writestr(zipfile.ZipInfo(name, date_time=stamp), data, compress_type=zipfile.ZIP_STORED)
+
     def add_media(zf: zipfile.ZipFile, message_id: str, raw: dict, taken: set[str],
                   prefix: str = "", ts: int | None = None) -> tuple[int, int]:
-        """Write a message's photos and videos into zf. Returns (files, bytes)."""
+        """Write one message's photos and videos into zf. Returns (files, bytes)."""
         count = total = 0
-        for p in viewer.parse_message(raw)["parts"]:
-            if not viewer.is_media(p):
-                continue
-            part = viewer.find_part(raw, p["part_id"])
-            if part is None:
-                continue
+        for p, part in media_parts(raw):
             data = part_data(message_id, part)
-            # Photos and videos are already compressed; storing them is as small and much faster.
-            shot = viewer.photo_taken(data)
-            stamp = shot.timetuple()[:6] if shot else time.localtime(max(ts, 315532800) if ts else time.time())[:6]
-            info = zipfile.ZipInfo(viewer.zip_name(prefix + p["filename"], taken), date_time=stamp)
-            # When unzipped, each file carries when the photo was taken (else the mail's date) instead of
-            # today's date; photo apps (OneDrive, Apple Photos) fall back to it when a photo has no date.
-            zf.writestr(info, data, compress_type=zipfile.ZIP_STORED)
+            zip_media(zf, viewer.zip_name(prefix + p["filename"], taken), data, ts)
             count, total = count + 1, total + len(data)
         return count, total
+
+    def fetch_mails(ids: list[str], stop: threading.Event):
+        """Yield (id, full message) in order, fetching the next few from Gmail in parallel."""
+        def get(mid: str):
+            try:
+                return mid, state.api.get_full(mid)
+            except Exception:  # noqa: BLE001 - a deleted or unreadable mail is just skipped
+                return mid, None
+
+        with ThreadPoolExecutor(MEDIA_WORKERS) as pool:
+            for chunk in chunked(ids, MEDIA_WORKERS * 2):
+                check_stop(stop)
+                for mid, raw in pool.map(get, chunk):
+                    if raw is not None:
+                        yield mid, raw
+
+    def run_parallel(tasks, fn, stop: threading.Event):
+        """Run fn(task) for each task on MEDIA_WORKERS threads; yield (task, result) as each finishes.
+        At most twice that many are in flight, so memory stays bounded for big selections."""
+        with ThreadPoolExecutor(MEDIA_WORKERS) as pool:
+            pending: set = set()
+            for task in tasks:
+                check_stop(stop)
+                pending.add(pool.submit(lambda t=task: (t, fn(t))))
+                if len(pending) >= MEDIA_WORKERS * 2:
+                    done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                    for f in done:
+                        yield f.result()
+            for f in as_completed(pending):
+                check_stop(stop)
+                yield f.result()
 
     @app.get("/message/{message_id}/media.zip")
     def message_media_zip(message_id: str, conn: sqlite3.Connection = Depends(db)):
@@ -629,21 +668,28 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
             path = downloads_dir() / viewer.safe_filename(f"{title[:50]} - photos and videos {stamp}.zip")
             tmp = path.with_suffix(".part")
             files = size = 0
+            seen = 0
+
+            def tasks():
+                nonlocal seen
+                for i, (mid, raw) in enumerate(fetch_mails(ids, runner.stop)):
+                    seen = i + 1
+                    runner.progress(f"Collecting photos and videos · {files:,} found ({human_size(size)})",
+                                    seen, len(ids))
+                    ts = dates.get(mid)
+                    prefix = time.strftime("%Y-%m-%d ", time.localtime(ts)) if ts else ""
+                    for p, part in media_parts(raw):
+                        yield mid, part, prefix + p["filename"], ts
+
             taken: set[str] = set()
             try:
                 with zipfile.ZipFile(tmp, "w", allowZip64=True) as zf:
-                    for i, mid in enumerate(ids):
-                        check_stop(runner.stop)
-                        runner.progress(f"Looking for photos and videos · {files:,} found ({human_size(size)})",
-                                        i, len(ids))
-                        try:
-                            raw = state.api.get_full(mid)
-                        except Exception:  # noqa: BLE001, S112 - a deleted or unreadable mail is just skipped
-                            continue
-                        ts = dates.get(mid)
-                        prefix = time.strftime("%Y-%m-%d ", time.localtime(ts)) if ts else ""
-                        n, b = add_media(zf, mid, raw, taken, prefix, ts)
-                        files, size = files + n, size + b
+                    for (_mid, _part, name, ts), data in run_parallel(
+                            tasks(), lambda t: part_data(t[0], t[1]), runner.stop):
+                        zip_media(zf, viewer.zip_name(name, taken), data, ts)
+                        files, size = files + 1, size + len(data)
+                        runner.progress(f"Collecting photos and videos · {files:,} found ({human_size(size)})",
+                                        seen, len(ids))
             except BaseException:
                 tmp.unlink(missing_ok=True)
                 raise
@@ -757,32 +803,36 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
             dates = dict(conn.execute("SELECT m.id, m.internal_ts FROM messages m JOIN temp.sel s ON s.id = m.id"))
             done = {r[0] for r in conn.execute("SELECT msgid FROM copied WHERE dest = ?", (dest,))}
             item_ids: list[str] = []
-            uploaded = skipped = size = 0
-            for i, mid in enumerate(plan.ids):
-                check_stop(runner.stop)
+            uploaded = skipped = size = seen = 0
+
+            def tasks():
+                nonlocal skipped, seen
+                for i, (mid, raw) in enumerate(fetch_mails(plan.ids, runner.stop)):
+                    seen = i + 1
+                    runner.progress(f"Uploading photos and videos · {uploaded:,} sent ({human_size(size)})",
+                                    seen, len(plan.ids))
+                    mail_date = datetime.fromtimestamp(dates[mid]) if dates.get(mid) else datetime.now()
+                    taken: set[str] = set()
+                    for p, part in media_parts(raw):
+                        key = f"{mid}:{p['part_id']}"
+                        if key in done:
+                            skipped += 1
+                            continue
+                        yield key, mid, part, viewer.zip_name(p["filename"], taken), mail_date
+
+            def upload(task) -> tuple[str, int]:
+                _key, mid, part, name, mail_date = task
+                data = part_data(mid, part)
+                item = drive.upload(folder, name, data, viewer.photo_taken(data) or mail_date)
+                return item["id"], len(data)
+
+            for (key, *_), (item_id, nbytes) in run_parallel(tasks(), upload, runner.stop):
+                item_ids.append(item_id)
+                conn.execute("INSERT OR IGNORE INTO copied(msgid, dest) VALUES (?, ?)", (key, dest))
+                conn.commit()
+                uploaded, size = uploaded + 1, size + nbytes
                 runner.progress(f"Uploading photos and videos · {uploaded:,} sent ({human_size(size)})",
-                                i, len(plan.ids))
-                try:
-                    raw = state.api.get_full(mid)
-                except Exception:  # noqa: BLE001, S112 - a deleted or unreadable mail is just skipped
-                    continue
-                mail_date = datetime.fromtimestamp(dates[mid]) if dates.get(mid) else datetime.now()
-                taken: set[str] = set()
-                for p in viewer.parse_message(raw)["parts"]:
-                    key = f"{mid}:{p['part_id']}"
-                    part = viewer.find_part(raw, p["part_id"]) if viewer.is_media(p) else None
-                    if part is None:
-                        continue
-                    if key in done:
-                        skipped += 1
-                        continue
-                    data = part_data(mid, part)
-                    when = viewer.photo_taken(data) or mail_date
-                    item = drive.upload(folder, viewer.zip_name(p["filename"], taken), data, when)
-                    item_ids.append(item["id"])
-                    conn.execute("INSERT OR IGNORE INTO copied(msgid, dest) VALUES (?, ?)", (key, dest))
-                    conn.commit()
-                    uploaded, size = uploaded + 1, size + len(data)
+                                seen, len(plan.ids))
             if not item_ids:
                 return ("No new photos or videos to upload" + (f" ({skipped:,} were already there)." if skipped
                                                                else f" in {len(plan.ids):,} mails."))

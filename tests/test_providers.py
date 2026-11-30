@@ -296,6 +296,8 @@ class FakeGraph:
             return reply(201 if done else 202, {"id": f"item{len(self.calls)}"} if done else {})
         if method == "GET" and "bundles" in url:
             return reply(200, {"value": self.albums})
+        if url.endswith("/$batch"):
+            return reply(200, {"responses": [{"id": r["id"], "status": 201} for r in json["requests"]]})
         if method == "POST" and url.endswith("/me/drive/bundles"):
             album = {"id": "alb1", "name": json["name"], "webUrl": "https://onedrive.example/alb1"}
             self.albums.append(album)
@@ -322,7 +324,15 @@ def test_onedrive_upload_sets_dates_chunks_and_fills_an_album(settings, monkeypa
     assert [p[3]["Content-Range"] for p in puts] == ["bytes 0-3/10", "bytes 4-7/10", "bytes 8-9/10"]
     assert all("Authorization" not in p[3] for p in puts) and item["id"]
 
-    album = drive.add_to_album("Holi", ["x1", "x2"])
-    assert album["webUrl"] and graph.calls[-1][1].endswith("/bundles/alb1/children")
-    drive.add_to_album("holi", ["x3"])  # same album, found by name
+    album = drive.add_to_album("Holi", [f"x{i}" for i in range(42)])
+    batches = [c[2]["requests"] for c in graph.calls if c[1].endswith("/$batch")]
+    assert album["webUrl"] and [len(b) for b in batches] == [20, 20, 1]  # first item creates the album
+    assert batches[0][0]["url"] == "/me/drive/bundles/alb1/children"
+    drive.add_to_album("holi", ["x99"])  # same album, found by name
     assert len(graph.albums) == 1
+    tokens = []
+    monkeypatch.setattr(outlook, "silent_token", lambda *a, **k: tokens.append(1) or "tok")
+    fresh = onedrive.OneDrive(settings, "cid", session=graph)
+    for _ in range(5):
+        fresh.call("GET", "/me/drive/root:/Pictures", ok=(200, 404))
+    assert len(tokens) == 1  # the saved sign-in is read once, not per request
