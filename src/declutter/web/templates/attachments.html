@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Large mail</h1>
+<p class="muted">The biggest individual messages, usually attachments. "Files" asks your provider for attachment
+  names on demand; they are shown here and never stored.</p>
+<form class="toolbar" hx-get="/attachments" hx-target="body" hx-push-url="true">
+  <label>At least <input type="number" name="min_mb" value="{{ min_mb }}" step="0.5" min="0" style="width:70px"> MB</label>
+  <label><input type="checkbox" name="sent_only" value="true" {{ 'checked' if sent_only }}> only mail I sent</label>
+  <button type="submit">Apply</button>
+</form>
+<form data-collect data-selectable="pick">
+  <div class="quickselect">
+    <span class="muted small">Select:</span>
+    <button type="button" data-quick="all">All</button>
+    <button type="button" data-quick="big">Over 5 MB</button>
+    <button type="button" data-quick="stale">Older than 2 years</button>
+    <button type="button" data-quick="none">None</button>
+    <span class="muted small hint">or <strong>drag</strong> across rows · <strong>Shift-click</strong> for a range</span>
+  </div>
+  <table class="pick">
+    <tr><th class="chk"><input type="checkbox" title="Select all" data-check-all="pick"></th><th>Date</th><th class="num">Size</th><th class="hide-sm">From</th><th>Subject</th><th></th></tr>
+    {% for m in rows %}
+    <tr data-size="{{ m.size }}" data-last="{{ m.ts or 0 }}" class="{{ 'queued' if m.id in queued }}">
+      <td class="chk"><input type="checkbox" name="pick" value="{{ m.id }}" {{ 'disabled title=starred' if ',STARRED,' in m.labels }}></td>
+      <td>{{ m.ts|date }}</td><td class="num">{{ m.size|size }}</td><td class="small hide-sm">{{ m.sender }}</td>
+      <td class="truncate" title="{{ m.subject }}"><a class="subj" href="/message/{{ m.id }}" data-preview="{{ m.id }}">{{ m.subject or "(no subject)" }}</a>{% if ',STARRED,' in m.labels %} <span class="tag">★</span>{% endif %}{% if m.id in queued %}<span class="tag statustag queuedtag">in queue</span>{% endif %}
+        {% for lbl in m.labels|userlabels %}<span class="tag label">{{ lbl }}</span>{% endfor %}</td>
+      <td><button type="button" class="small-btn" data-preview="{{ m.id }}">Preview</button></td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">No messages over {{ min_mb }} MB.</td></tr>{% endfor %}
+  </table>
+  {% set sel_kind = "ids" %}{% set sel_title = "Selected large mails" %}{% include "_actionbar.html" %}
+</form>
+{% endblock %}

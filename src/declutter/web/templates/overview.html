@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <h1>Overview</h1>
+  {% if ov.pending %}<a class="small" href="/scan">{{ "{:,}".format(ov.pending) }} not scanned yet — finish scan</a>{% endif %}
+</div>
+{% if not ov.total[0] %}
+  <div class="notice warn">
+    <strong>Setup is done — now build the index.</strong> Go to <a href="/scan">Scan</a> and start the IMAP scan;
+    you can start decluttering after a few seconds, while older mail keeps loading.
+  </div>
+{% else %}
+{% if not has_credentials %}
+  <div class="notice warn small">You can browse everything, but moving mail to Trash needs the Google sign-in file —
+    <a href="/setup">Setup, step 1</a>.</div>
+{% endif %}
+
+{% set trash = (ov.categories|selectattr("label", "equalto", "TRASH")|first) %}
+<div class="cards" id="ov-cards" hx-get="{{ here }}" hx-trigger="job-finished from:body, mail-trashed from:body" hx-disinherit="*"
+     hx-swap="outerHTML" hx-select="#ov-cards">
+  <a class="card link" href="/groups">
+    <div class="muted">In mailbox</div><div class="big">{{ ov.live[1]|size }}</div>
+    <div class="muted small">{{ "{:,}".format(ov.live[0]) }} messages · browse by sender →</div></a>
+  <a class="card link accent" href="/suggestions?only=delete">
+    <div class="muted">Safe to delete</div><div class="big">{{ delete_size|size }}</div>
+    <div class="muted small">{{ "{:,}".format(delete_count) }} mails from {{ delete_groups }} bulk senders · review →</div></a>
+  <a class="card link" href="/attachments?min_mb=5">
+    <div class="muted">Large mail (over 5 MB)</div><div class="big">{{ big[1]|size }}</div>
+    <div class="muted small">{{ "{:,}".format(big[0]) }} messages · see them →</div></a>
+  <div class="card">
+    <div class="muted">In Trash (still uses space)</div><div class="big">{{ trash.size|size }}</div>
+    <div class="muted small">{{ "{:,}".format(trash.count) }} messages · freed when Trash is emptied</div>
+    <button type="button" class="small-btn danger-outline" hx-post="/trash/review" hx-target="#modal-body">Empty Trash…</button>
+  </div>
+</div>
+
+<h2>Declutter</h2>
+<div class="grid2">
+  <div>
+    <h3 class="sub">Biggest senders <a class="small" href="/groups">all senders →</a></h3>
+    <div class="card list">
+      {% for g in top_senders %}
+      <a class="listrow" href="/mail?scope={{ g.key|urlencode }}">
+        <span class="lr-main"><strong>{{ g.key }}</strong>{% if g.name %} <span class="muted small">{{ g.name }}</span>{% endif %}</span>
+        <span class="pill {{ g.suggestion }}" title="{{ g.reason }}">{{ g.suggestion }}</span>
+        <span class="num small">{{ "{:,}".format(g.count) }} · {{ g.size|size }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    <h3 class="sub">Shortcuts</h3>
+    <div class="shortcuts">
+      <a class="btn" href="/suggestions?only=delete">Bulk mail that looks safe to delete</a>
+      <a class="btn" href="/suggestions?only=review">Senders that need a look</a>
+      <a class="btn" href="/attachments?sent_only=true">Large mail you sent ({{ sent[1]|size }})</a>
+      <a class="btn" href="/groups?sort=count">Senders with the most mail</a>
+      <a class="btn" href="/groups?by=domain">Group by domain</a>
+      <a class="btn" href="/move">Move mail to another account</a>
+    </div>
+  </div>
+  <div>
+    <h3 class="sub">By category <span class="muted small">click to see its senders</span></h3>
+    <div class="card">
+    {% for c in ov.categories|sort(attribute="size", reverse=True) if c.size and c.label != "TRASH" %}
+      <a class="barrow link" href="/groups?category={{ c.label }}"><span>{{ c.label|label }}</span>
+        <div class="bar" style="width: {{ (100 * c.size / max_cat)|round(1) }}%"></div>
+        <span class="num small">{{ c.size|size }}</span></a>
+    {% endfor %}
+    </div>
+    <h3 class="sub">By year <span class="muted small">click to see who sent most that year</span></h3>
+    <div class="card">
+    {% for y in ov.years|reverse %}
+      <a class="barrow link" href="/groups?year={{ y.year }}"><span>{{ y.year }}</span>
+        <div class="bar" style="width: {{ (100 * y.size / max_year)|round(1) }}%"></div>
+        <span class="num small">{{ y.size|size }}</span></a>
+    {% endfor %}
+    </div>
+  </div>
+</div>
+
+{% if ov.history %}
+<details class="history">
+  <summary><h2 style="display:inline">Recent actions</h2> <span class="muted small">{{ ov.history|length }} shown</span></summary>
+  <table><tr><th>When</th><th>Action</th><th>What</th><th class="num">Messages</th><th class="num">Size</th></tr>
+  {% for ts, kind, desc, count, size, failed in ov.history %}
+  <tr><td class="nowrap">{{ ts|dt }}</td><td>{{ kind }}</td><td class="truncate" title="{{ desc }}">{{ desc }}</td>
+    <td class="num">{{ "{:,}".format(count) }}{% if failed %} <span class="tag">{{ failed }} failed</span>{% endif %}</td>
+    <td class="num">{{ size|size if size else "" }}</td></tr>
+  {% endfor %}
+  </table>
+</details>
+{% endif %}
+{% endif %}
+{% endblock %}

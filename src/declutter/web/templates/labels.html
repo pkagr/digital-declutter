@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Labels</h1>
+<p class="muted">Labels group mail in Gmail. To move labelled mail to another account, open
+  <a href="/move">Move to another account</a> and drag the label onto a folder.</p>
+<div class="grid2">
+<div>
+  <h2>Your labels</h2>
+  <div class="card" id="labellist" data-refresh-on-job>
+  {% if labels %}
+    <table class="small"><tr><th>Label</th><th class="num">Mails</th><th class="num">Size</th><th></th></tr>
+    {% for name, count, size in labels %}
+    <tr><td>{{ name }}</td><td class="num">{{ "{:,}".format(count) }}</td><td class="num">{{ size|size }}</td>
+      <td class="nowrap actions"><a class="btn small-btn" href="/move?kind=label&value={{ name|urlencode }}">Move…</a>
+        <button type="button" class="small-btn danger-outline" hx-post="/label/trash-plan" hx-vals='{"label": {{ name|tojson|forceescape }}}'
+                hx-target="#modal-body" title="Review, then move every mail with this label to Trash">Trash all…</button></td></tr>
+    {% endfor %}</table>
+  {% else %}<p class="muted">No labels found in the scanned mail.</p>{% endif %}
+  </div>
+</div>
+<div>
+  <h2>Label mail by Gmail search</h2>
+  <div class="card">
+    <form class="toolbar" hx-post="/label-search/dryrun" hx-target="#modal-body">
+      <input type="text" name="query" placeholder='e.g. from:bank.example older_than:2y' style="width:260px">
+      <input type="text" name="label" placeholder="Label name, e.g. Bank">
+      <button type="submit" class="primary">Review</button>
+    </form>
+  </div>
+  {% if history %}
+  <h2>History</h2>
+  <table class="small"><tr><th>When</th><th>What</th><th class="num">Messages</th></tr>
+  {% for ts, desc, count in history %}<tr><td class="nowrap">{{ ts|dt }}</td><td class="truncate" title="{{ desc }}">{{ desc }}</td><td class="num">{{ "{:,}".format(count) }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% set cur = jobs.current %}
+{% if cur or jobs.waiting %}
+<div class="notice warn" id="job" hx-get="/job" hx-trigger="every 1s" hx-target="this" hx-swap="outerHTML">
+  {% if cur %}
+  <strong>{{ cur.kind }}{% if cur.detail %} ({{ cur.detail }}){% endif %}:</strong> {{ cur.message }}
+  {% if cur.total %} — {{ "{:,}".format(cur.done) }} / {{ "{:,}".format(cur.total) }}{% elif cur.done %} — {{ "{:,}".format(cur.done) }}{% endif %}
+  {% if cur.total %}<div class="progress"><div style="width: {{ (100 * cur.done / cur.total)|round(1) }}%"></div></div>{% endif %}
+  {% if cur.notice %}<div><strong>Action needed:</strong> {{ cur.notice }}</div>{% endif %}
+  <button type="button" class="small-btn" hx-post="/job/stop" hx-target="#job" hx-swap="outerHTML">Stop this job</button>
+  {% if cur.hint %}<span class="muted small">{{ cur.hint }}</span>{% endif %}
+  {% else %}<strong>Starting…</strong>{% endif %}
+  {% if jobs.waiting %}
+  <div class="small waitlist">Next up: {% for j in jobs.queued %}<span class="tag">{{ j.kind }}{% if j.detail %} · {{ j.detail }}{% endif %}</span>{% endfor %}
+    <span class="muted">— they run one after another; keep working meanwhile.</span></div>
+  {% endif %}
+</div>
+{% elif job.state in ("done", "error", "stopped") %}
+<div class="notice {{ 'ok' if job.state == 'done' else ('error' if job.state == 'error' else 'warn') }}" id="job" data-finished="{{ job.state }}">
+  <button type="button" class="dismiss" data-dismiss title="Dismiss">✕</button>
+  <strong>{{ job.kind }}: {{ job.state }}.</strong> {{ job.result }}
+  {% if job.link %}<a class="btn" href="{{ job.link }}">Open Setup</a>{% endif %}
+  {% if job.download and job.state == "done" %}<a class="btn primary" data-keep href="/downloads/{{ job.download|urlencode }}">⬇ Download {{ job.download }}</a>{% endif %}
+  {% if job.url and job.state == "done" %}<a class="btn primary" data-keep href="{{ job.url }}" target="_blank" rel="noopener">Open album in OneDrive ↗</a>{% endif %}
+  {% if job.kind == "Move to Trash" and job.state == "done" %}
+  <button type="button" class="small-btn" hx-post="/trash/review" hx-target="#modal-body">Empty Trash now…</button>{% endif %}
+</div>
+{% else %}<div id="job"></div>{% endif %}

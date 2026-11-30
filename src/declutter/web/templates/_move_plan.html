@@ -1,0 +1,22 @@
+{% set n = plan.summary.selected %}
+<div class="plan">
+  <h2 style="margin-top:0">{{ "{:,}".format(n) }} mail{{ "s" if n != 1 }} → {{ acct.address }} › 📁 {{ plan.label }}</h2>
+  <p>From <strong>{{ plan.description }}</strong>{% if plan.summary.cached %}, about <strong>{{ plan.summary.size|size }}</strong>{% endif %}.
+    <span class="muted">Nothing has changed yet.</span></p>
+  {% if plan.summary.senders %}
+  <table class="small"><tr><th class="num">Mails</th><th class="num">Size</th><th>Sender</th></tr>
+    {% for s, c, z in plan.summary.senders %}<tr><td class="num">{{ "{:,}".format(c) }}</td><td class="num">{{ z|size }}</td><td>{{ s }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  {% if plan.summary.already %}<p class="small">{{ "{:,}".format(plan.summary.already) }} of these are already in that folder and won't be uploaded again.</p>{% endif %}
+  {% if plan.summary.starred %}<p class="notice small">{{ "{:,}".format(plan.summary.starred) }} starred mail{{ "s" if plan.summary.starred != 1 }} will be copied and also stay in Gmail.</p>{% endif %}
+  <div class="toolbar">
+    <button type="submit" class="primary" hx-post="/plans/{{ plan.token }}/execute" hx-vals='{"then_trash": "1"}' hx-target="#job-slot" autofocus
+            title="Copy to {{ acct.address }}, then put the Gmail copies in Trash">Move</button>
+    <button type="button" hx-post="/plans/{{ plan.token }}/execute" hx-vals='{"then_trash": ""}' hx-target="#job-slot"
+            title="Copy to {{ acct.address }} and keep Gmail as it is">Copy only</button>
+    <button type="button" data-close-modal>Cancel</button>
+  </div>
+  <p class="muted small"><strong>Move</strong> copies each mail (original date and read state kept) and only then puts its Gmail
+    copy in Trash — recoverable for 30 days. Runs in the background; you can keep working.</p>
+</div>

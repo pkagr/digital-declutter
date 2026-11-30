@@ -1,0 +1,30 @@
+{% for g in rows %}
+{% set scope = g.key if by == "sender" else "@" ~ g.key %}
+<tr>
+  <td><strong>{{ g.key or "(none)" }}</strong>{% if g.name and by == "sender" %} <span class="muted">{{ g.name }}</span>{% endif %}
+    {% if by == "domain" %}<span class="tag">{{ g.senders }} sender{{ "s" if g.senders != 1 }}</span>{% endif %}
+    {% if g.unsub %}<span class="tag">unsubscribe</span>{% endif %}
+    {% if g.starred %}<span class="tag">★ {{ g.starred }}</span>{% endif %}
+    {% if g.important %}<span class="tag">important {{ g.important }}</span>{% endif %}</td>
+  <td class="num">{{ "{:,}".format(g.count) }}</td>
+  <td class="num">{{ g.size|size }}</td>
+  <td class="small nowrap hide-sm">{{ g.first|years(g.last) }}</td>
+  <td><span class="pill {{ g.suggestion }}">{{ g.suggestion }}</span><div class="muted small">{% if g.category %}<span class="tag kind">{{ g.category }}</span> {% endif %}{{ g.reason }}</div></td>
+  <td class="nowrap actions">
+    <button hx-get="/topics?scope={{ scope|urlencode }}" hx-target="next tr" hx-swap="outerHTML">Topics</button>
+    <a class="btn" href="/mail?scope={{ scope|urlencode }}">Mails →</a>
+    <form class="inline" hx-post="/queue/add" hx-swap="innerHTML" hx-target="find .out">
+      <input type="hidden" name="kind" value="{{ by }}"><input type="hidden" name="value" value="{{ g.key }}">
+      <input type="hidden" name="title" value="{{ by }}: {{ g.key }}">
+      <button type="submit" title="Queue for Trash (Important excluded)">Queue Trash</button><span class="out"></span>
+    </form>
+  </td>
+</tr>
+<tr class="detail" style="display:none"></tr>
+{% else %}
+<tr><td colspan="6" class="muted">Nothing here yet.</td></tr>
+{% endfor %}
+{% if rows|length == 100 %}
+<tr><td colspan="6"><button hx-get="/groups?by={{ by }}&q={{ q|urlencode }}&category={{ category }}&sort={{ sort }}&year={{ year }}&page={{ page + 1 }}"
+  hx-target="closest tr" hx-swap="outerHTML" hx-headers='{"HX-Target": "group-rows"}'>Load more</button></td></tr>
+{% endif %}

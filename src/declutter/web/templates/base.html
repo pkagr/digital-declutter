@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}digital-declutter{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
+  <script src="/static/htmx.min.js"></script>
+  <script src="/static/app.js?v={{ asset_v }}" defer></script>
+</head>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'>
+<header>
+  <a class="brand" href="/" style="color:#fff"><span class="logo"></span>digital-declutter</a>
+  <nav>
+    {% for href, name in [("/suggestions", "Suggestions"), ("/overview", "Overview"), ("/groups", "Groups"),
+                          ("/attachments", "Large mail"), ("/move", "Move to another account"), ("/scan", "Scan"), ("/setup", "Setup")] %}
+      <a href="{{ href }}" class="{{ 'active' if path == href else '' }}">{{ name }}</a>
+    {% endfor %}
+    <a href="/queue" class="{{ 'active' if path == '/queue' else '' }}">Review queue
+      <span class="badge" id="queue-badge" hx-get="/queue" hx-trigger="queue-changed from:body, job-finished from:body" hx-disinherit="*" hx-select="#queue-count"
+            hx-swap="innerHTML">{{ queue_len }}</span></a>
+  </nav>
+</header>
+<main class="{% block mainclass %}{% endblock %}">
+  <div id="job-slot">{% include "_job.html" %}</div>
+  {% block content %}{% endblock %}
+  <p class="muted small" style="margin-top:40px">v{{ version }} · runs locally on 127.0.0.1 · cleanup moves mail
+    to Trash (recoverable for 30 days); only Empty Trash deletes permanently · nothing leaves this computer except calls to your mail provider</p>
+</main>
+<dialog id="modal" aria-label="Confirm">
+  <div id="modal-body"></div>
+  <div class="modal-foot"><button type="button" data-close-modal>Close</button></div>
+</dialog>
+</body>
+</html>

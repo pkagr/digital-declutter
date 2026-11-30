@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Review queue <span id="queue-count" class="muted">{{ items|length }}</span></h1>
+<p class="muted">Nothing happens until you run a dry run and confirm it. The dry run freezes the exact messages;
+  confirming acts on those only. Trash is recoverable for 30 days; labels can be removed any time.</p>
+<div id="queue-items">{% include "_queue_items.html" %}</div>
+<div class="toolbar">
+  <button class="primary" hx-post="/queue/dryrun" hx-vals='{"action": "trash"}' hx-target="#plan">Dry run: Trash items</button>
+  <button hx-post="/queue/dryrun" hx-vals='{"action": "label"}' hx-target="#plan">Dry run: Label items</button>
+  <button hx-post="/queue/clear" hx-target="#queue-items" hx-confirm="Clear the whole queue?">Clear queue</button>
+</div>
+<div id="plan"></div>
+{% endblock %}

@@ -1,0 +1,132 @@
+"""Upload photos and videos to OneDrive (Microsoft Graph) and gather them in an album.
+
+Uses the same Microsoft app registration and account as the Hotmail copy, with its own one-time
+consent for OneDrive (Files.ReadWrite). Each file's created/modified dates are set to when the photo
+was taken (or the mail's date), so OneDrive's timeline puts it in the right place even when the photo
+itself carries no date.
+"""
+from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
+from urllib.parse import quote
+
+from ..config import Settings
+from . import outlook
+
+GRAPH = "https://graph.microsoft.com/v1.0"
+SCOPES = ["Files.ReadWrite"]
+CHUNK = 320 * 1024 * 16  # 5 MiB; Graph wants upload chunks in multiples of 320 KiB
+HEADERS = {"X-FROM": "digital-declutter"}
+
+
+class OneDriveSignInNeeded(Exception):
+    """No OneDrive consent yet (or it expired): the UI shows the Microsoft sign-in code."""
+
+
+class OneDriveError(Exception):
+    pass
+
+
+def iso(when: datetime) -> str:
+    if when.tzinfo is None:
+        when = when.astimezone()  # photo dates are local camera time
+    return when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def item_path(path: str) -> str:
+    return quote(path.strip("/"), safe="/")
+
+
+class OneDrive:
+    def __init__(self, settings: Settings, client_id: str, session=None):
+        import requests
+
+        self.settings, self.client_id = settings, client_id
+        self.http = session or requests.Session()
+
+    def signed_in(self) -> bool:
+        return bool(outlook.silent_token(self.settings, self.client_id, SCOPES))
+
+    def _token(self) -> str:
+        token = outlook.silent_token(self.settings, self.client_id, SCOPES)
+        if not token:
+            raise OneDriveSignInNeeded("Sign in to OneDrive first.")
+        return token
+
+    def call(self, method: str, url: str, *, auth: bool = True, ok=(200, 201, 202, 204), **kwargs):
+        """One Graph request, waiting and retrying when Microsoft asks to slow down."""
+        if not url.startswith("http"):
+            url = GRAPH + url
+        extra = kwargs.pop("headers", {})
+        for attempt in range(6):
+            headers = dict(HEADERS, **extra)
+            if auth:
+                headers["Authorization"] = f"Bearer {self._token()}"
+            resp = self.http.request(method, url, headers=headers, timeout=120, **kwargs)
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt < 5:
+                time.sleep(min(60, int(resp.headers.get("Retry-After", 2 ** attempt))))
+                continue
+            if resp.status_code not in ok:
+                try:
+                    detail = resp.json().get("error", {}).get("message", resp.text[:200])
+                except ValueError:
+                    detail = resp.text[:200]
+                raise OneDriveError(f"OneDrive said {resp.status_code}: {detail}")
+            return resp
+        raise OneDriveError("OneDrive kept asking to slow down; try again later.")
+
+    def ensure_folder(self, path: str) -> dict:
+        """Create path (e.g. "Pictures/From Gmail/Holi") one level at a time if needed."""
+        parent, item = "", None
+        for name in [p for p in path.strip("/").split("/") if p]:
+            full = f"{parent}/{name}" if parent else name
+            resp = self.call("GET", f"/me/drive/root:/{item_path(full)}", ok=(200, 404))
+            if resp.status_code == 200:
+                item = resp.json()
+            else:
+                where = f"/me/drive/root:/{item_path(parent)}:/children" if parent else "/me/drive/root/children"
+                item = self.call("POST", where, json={"name": name, "folder": {},
+                                                      "@microsoft.graph.conflictBehavior": "fail"}).json()
+            parent = full
+        return item or {}
+
+    def upload(self, folder: str, name: str, data: bytes, when: datetime) -> dict:
+        """Upload data as folder/name with created/modified set to when. Returns the new item."""
+        stamp = iso(when)
+        session = self.call("POST", f"/me/drive/root:/{item_path(folder + '/' + name)}:/createUploadSession",
+                            json={"item": {"@microsoft.graph.conflictBehavior": "rename",
+                                           "fileSystemInfo": {"createdDateTime": stamp,
+                                                              "lastModifiedDateTime": stamp}}}).json()
+        url, total, resp = session["uploadUrl"], len(data), None
+        for start in range(0, max(total, 1), CHUNK):
+            chunk = data[start:start + CHUNK]
+            # The upload URL is pre-authorised; sending the token there is not allowed.
+            resp = self.call("PUT", url, auth=False, data=chunk, headers={
+                "Content-Length": str(len(chunk)),
+                "Content-Range": f"bytes {start}-{start + len(chunk) - 1}/{total}"})
+        return resp.json() if resp is not None else {}
+
+    def find_album(self, name: str) -> dict | None:
+        url = "/me/drive/bundles?$filter=bundle/album%20ne%20null&$top=200"
+        while url:
+            body = self.call("GET", url).json()
+            for b in body.get("value", []):
+                if b.get("name", "").lower() == name.lower():
+                    return b
+            url = body.get("@odata.nextLink", "")
+        return None
+
+    def add_to_album(self, name: str, item_ids: list[str]) -> dict:
+        """Put items into the album called name (created if it doesn't exist). Returns the album."""
+        album = self.find_album(name)
+        rest = list(item_ids)
+        if album is None:
+            first = rest.pop(0)
+            album = self.call("POST", "/me/drive/bundles", json={
+                "name": name, "@microsoft.graph.conflictBehavior": "rename",
+                "bundle": {"album": {}}, "children": [{"id": first}]}).json()
+        for item_id in rest:
+            self.call("POST", f"/me/drive/bundles/{album['id']}/children", json={"id": item_id},
+                      ok=(200, 201, 204, 409))  # 409: already in the album
+        return album

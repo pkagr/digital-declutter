@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block content %}
+<nav class="crumbs small">
+  {% if ctx %}<a href="/groups">Groups</a> › <a href="/mail?scope={{ ctx.sender|urlencode }}">{{ ctx.sender }}</a> ›
+  <a href="/mail?scope={{ ctx.sender|urlencode }}&topic={{ ctx.topic|urlencode }}">{{ ctx.topic }}</a>{% endif %}
+</nav>
+
+<div class="msgview">
+  <section class="msgmain">
+    <h1 class="msgsubject">{{ (msg.subject if msg else (row[2] if row else "")) or "(no subject)" }}</h1>
+    {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+    {% if msg %}
+    <div class="card msghead">
+      <div><span class="muted">From</span> {{ msg.from }}</div>
+      <div><span class="muted">To</span> {{ msg.to }}{% if msg.cc %} · <span class="muted">Cc</span> {{ msg.cc }}{% endif %}</div>
+      <div><span class="muted">Date</span> {{ msg.date }} · <span class="muted">Size</span> {{ msg.size|size }}
+        {% if starred %}<span class="tag">★ starred</span>{% endif %}{% if important %}<span class="tag">important</span>{% endif %}
+        {% for lbl in user_labels %}<span class="tag label">{{ lbl }}</span>{% endfor %}
+        {% if queued %}<span class="tag statustag queuedtag">in queue</span>{% endif %}</div>
+    </div>
+
+    {% if media %}
+    <div class="mediabar card"><span>📷 <strong>{{ media|length }}</strong> photo{{ "s" if media|length != 1 }} / video{{ "s" if media|length != 1 }}
+      · {{ media|sum(attribute="size")|size }}</span>
+      <span class="toolbar"><a class="btn primary" href="/message/{{ message_id }}/media.zip">Download all (.zip)</a>
+        <button type="button" hx-post="/onedrive/dialog" hx-target="#modal-body"
+                hx-vals='{"kind": "ids", "ids": "{{ message_id }}", "title": {{ (msg.subject or "Photos")|tojson|forceescape }}}'>☁ Send to OneDrive…</button></span></div>
+    {% endif %}
+    {% if images %}
+    <h2>Pictures <span class="muted small">{{ images|length }} · click to open full size</span></h2>
+    <div class="gallery">
+      {% for p in images %}
+      <figure>
+        <a href="/message/{{ message_id }}/part/{{ p.part_id }}" target="_blank" rel="noopener">
+          <img src="/message/{{ message_id }}/part/{{ p.part_id }}" alt="{{ p.filename }}" loading="lazy"></a>
+        <figcaption class="small"><span class="truncate" title="{{ p.filename }}">{{ p.filename }}</span>
+          <span class="muted">{{ p.size|size }}</span>
+          <a href="/message/{{ message_id }}/part/{{ p.part_id }}?download=1">Download</a></figcaption>
+      </figure>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if files %}
+    <h2>Attachments</h2>
+    <div class="card">
+      {% for p in files %}
+      <div class="filerow"><span>📎 {{ p.filename }}</span> <span class="muted small">{{ p.mime }} · {{ p.size|size }}</span>
+        {% if p.mime == "application/pdf" %}<a href="/message/{{ message_id }}/part/{{ p.part_id }}" target="_blank" rel="noopener">Open</a>{% endif %}
+        <a href="/message/{{ message_id }}/part/{{ p.part_id }}?download=1">Download</a></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <h2>Message <span class="muted small">remote images are blocked to avoid tracking ·
+      <a href="#" data-remote-images>show them</a> · <a href="#" data-show-text>plain text</a></span></h2>
+    <iframe class="msgbody" id="msgbody" sandbox title="Message content" referrerpolicy="no-referrer"
+            data-fallback="/message/{{ message_id }}/text" src="/message/{{ message_id }}/body"></iframe>
+    <div class="textslot" hidden></div>
+    {% endif %}
+  </section>
+
+  <aside class="decide">
+    <h2>Decide</h2>
+    {% if ctx.suggestion %}<p class="small">Suggestion for this sender: <span class="pill {{ ctx.suggestion }}">{{ ctx.suggestion }}</span>
+      <span class="muted">{% if ctx.category %}<span class="tag kind">{{ ctx.category }}</span> {% endif %}{{ ctx.reason }}</span></p>{% endif %}
+
+    {% macro block(title, kind, key, stats, link, note="", scope="") %}
+    <form class="decideblock">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      {% if scope %}<input type="hidden" name="scope" value="{{ scope }}">{% endif %}
+      {% if kind == "ids" %}<input type="hidden" name="ids" value="{{ key }}">
+      <input type="hidden" name="title" value="Mail: {{ ((msg.subject if msg else '') or '')[:80] }}">
+      {% else %}<input type="hidden" name="key" value="{{ key }}">{% endif %}
+      <input type="hidden" name="include_important" value="true">
+      <div class="dtitle"><strong>{{ title }}</strong>
+        {% if stats %}<span class="muted small">{{ "{:,}".format(stats[0]) }} mail{{ "s" if stats[0] != 1 }} · {{ stats[1]|size }}</span>{% endif %}
+        {% if link %}<a class="small" href="{{ link }}">view →</a>{% endif %}</div>
+      {% if note %}<div class="muted small">{{ note }}</div>{% endif %}
+      <div class="dbtns">
+        <button type="button" class="danger" hx-post="/selection/plan" hx-vals='{"action": "trash"}' hx-target="#modal-body"
+                {{ 'disabled title="Starred mail is always kept"' if kind == "ids" and starred }}>Move to Trash…</button>
+        <button type="button" hx-post="/selection/queue" hx-vals='{"action": "trash"}' hx-target="next .dresult"
+                {{ 'disabled' if kind == "ids" and starred }}>Add to queue</button>
+        <span class="labelgroup"><input type="text" name="label" placeholder="Label" size="9">
+          <button type="button" hx-post="/selection/plan" hx-vals='{"action": "label"}' hx-target="#modal-body">Label…</button></span>
+      </div>
+      <div class="dresult small"></div>
+    </form>
+    {% endmacro %}
+
+    {{ block("This mail", "ids", message_id, None, None, "Starred mail can't be trashed." if starred else "") }}
+    {% if ctx %}
+    {{ block("This conversation", "topic", ctx.topic, ctx.topic_stats, "/mail?scope=" ~ (ctx.sender|urlencode) ~ "&topic=" ~ (ctx.topic|urlencode), "All mails titled “" ~ ctx.topic ~ "” from this sender.", ctx.sender) }}
+    {{ block("Everything from " ~ ctx.sender, "sender", ctx.sender, ctx.sender_stats, "/mail?scope=" ~ (ctx.sender|urlencode), "Starred mail is always kept.") }}
+    {% if ctx.domain %}{{ block("Everything from @" ~ ctx.domain, "domain", ctx.domain, ctx.domain_stats, "/mail?scope=%40" ~ (ctx.domain|urlencode), "All senders at this domain.") }}{% endif %}
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

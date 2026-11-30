@@ -1,0 +1,55 @@
+<div class="preview" data-preview-id="{{ message_id }}">
+  <div class="pv-top">
+    <div class="pv-nav">
+      <button type="button" data-pv="prev" title="Previous (←)">◀</button>
+      <button type="button" data-pv="next" title="Next (→)">▶</button>
+      <span class="muted small" id="pv-pos"></span>
+    </div>
+    <div class="pv-actions">
+      <span id="pv-status" class="small"></span>
+      {% if trashed %}<span class="tag">in Trash</span>
+      {% elif starred %}<span class="tag" title="Starred mail is always kept">★ kept</span>
+      {% else %}
+      <button type="button" class="danger" data-pv="trash" hx-post="/message/{{ message_id }}/trash"
+              hx-target="#pv-status" title="Move to Trash and show the next mail (Delete key)">Trash → next</button>
+      {% endif %}
+      <button type="button" data-pv="next" title="Keep it and show the next mail (→)">Keep → next</button>
+      <a class="btn" href="/message/{{ message_id }}">Full view</a>
+      <button type="button" data-close-modal title="Close (Esc)">✕</button>
+    </div>
+  </div>
+
+  {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+  {% if msg %}
+  <h2 class="pv-subject">{{ msg.subject or "(no subject)" }}</h2>
+  <div class="small pv-head">
+    <div><span class="muted">From</span> {{ msg.from }}</div>
+    <div><span class="muted">Date</span> {{ msg.date }} · <span class="muted">Size</span> {{ msg.size|size }}
+      {% for lbl in user_labels %}<span class="tag label">{{ lbl }}</span>{% endfor %}</div>
+  </div>
+  {% if media %}
+  <p class="small"><a class="btn small-btn" href="/message/{{ message_id }}/media.zip">📷 Download all {{ media|length }} photos / videos (.zip)</a>
+    <button type="button" class="small-btn" hx-post="/onedrive/dialog" hx-target="#modal-body"
+            hx-vals='{"kind": "ids", "ids": "{{ message_id }}", "title": {{ ((msg.subject if msg else "") or "Photos")|tojson|forceescape }}}'>☁ Send to OneDrive…</button>
+    <span class="muted">{{ media|sum(attribute="size")|size }}</span></p>
+  {% endif %}
+  {% if images %}
+  <div class="pv-thumbs">
+    {% for p in images[:12] %}
+    <a href="/message/{{ message_id }}/part/{{ p.part_id }}" target="_blank" rel="noopener" title="{{ p.filename }} · {{ p.size|size }}">
+      <img src="/message/{{ message_id }}/part/{{ p.part_id }}" alt="{{ p.filename }}" loading="lazy"></a>
+    {% endfor %}
+    {% if images|length > 12 %}<a class="more" href="/message/{{ message_id }}">+{{ images|length - 12 }} more</a>{% endif %}
+  </div>
+  {% endif %}
+  {% if files %}
+  <div class="small pv-files">{% for p in files %}📎 {{ p.filename }} <span class="muted">({{ p.size|size }})</span>
+    <a href="/message/{{ message_id }}/part/{{ p.part_id }}?download=1">download</a>{{ " · " if not loop.last }}{% endfor %}</div>
+  {% endif %}
+  <iframe class="pv-body" sandbox title="Message content" referrerpolicy="no-referrer" data-fallback="/message/{{ message_id }}/text"
+          src="/message/{{ message_id }}/body"></iframe>
+  <div class="textslot" hidden></div>
+  <p class="muted small">Remote images are blocked · <a href="#" data-show-text>Plain text</a> ·
+    Keys: ← → to move, Delete to trash, Esc to close.</p>
+  {% endif %}
+</div>

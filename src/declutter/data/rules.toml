@@ -1,0 +1,103 @@
+# What kind of mail a sender sends, and what digital-declutter suggests doing with it.
+#
+# To change or add rules, put a rules.toml in your data folder (the --home folder, ~/.digital-declutter
+# by default). It is read on top of this file:
+#   - [settings] values you set replace the defaults below;
+#   - your [[category]] entries are checked BEFORE the built-in ones (first match wins);
+#   - personal_domains and important_subjects you list are added to the built-in lists.
+#
+# Patterns are case-insensitive regular expressions. Sender patterns are matched against the sender's
+# address and display name; subject patterns against each mail's subject.
+# (In TOML, top-level lists must come before the first [section].)
+
+# Mail from these domains is from people, not companies: never suggested for deletion as a whole.
+personal_domains = [
+  "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "hotmail.com", "outlook.com", "live.com",
+  "icloud.com", "me.com", "aol.com", "rediffmail.com", "protonmail.com", "proton.me",
+]
+
+# Subjects that usually matter later (records, money, health, legal), even from bulk senders.
+important_subjects = [
+  'statement', '\btax', '1099', 'w-?2\b', 'invoice', 'receipt', 'order (#|no|number|confirm)', 'confirmation',
+  'contract note', 'trade', 'policy', 'claim', 'payment', 'bill\b', 'premium', 'security alert', 'appointment',
+  'prescription', 'lab result', 'report card', 'tuition', 'lease', 'deed', 'agreement', 'warranty', 'ticket',
+  'itinerary', 'booking', 'reservation',
+]
+
+[settings]
+# A sender is suggested for deletion when at least this share of its mail is Promotions/Social...
+bulk_share_for_delete = 0.6
+# ...and it sent at least this many mails.
+min_mails_for_delete = 5
+# Senders with an unsubscribe link and at least this many mails are also suggested for deletion.
+unsubscribe_min_mails_for_delete = 10
+# Keep a sender when this share of its subjects look important (statements, receipts, …).
+important_share_for_keep = 0.2
+# Ask for a review when at least this many of its subjects look important.
+important_hits_for_review = 3
+
+# Categories, checked in order; the first whose sender pattern matches names the kind of mail.
+#   suggest = "keep" | "review" | "delete" decides the suggestion; leave it out to only label the mail
+#   and let the general rules (settings above) decide.
+
+[[category]]
+name = "Finance & investments"
+suggest = "keep"
+reason = "looks like a bank, broker or investment account"
+senders = ['bank', 'statement', 'estatement', 'invoice', 'receipt', 'payroll', 'salary', 'brokerage', 'demat',
+           'nsdl', 'cdsl', 'securities', 'broker', 'dividend', 'pension', 'retire', '401k', 'fidelity', 'vanguard', 'schwab', 'mortgage', 'loan', 'credit ?card']
+
+[[category]]
+name = "Tax & government"
+suggest = "keep"
+reason = "looks like tax or government mail"
+senders = ['\btax', 'irs\b', 'gov\b', '\.gov', 'passport', 'visa', 'uscis', 'immigration', 'incometax']
+
+[[category]]
+name = "Insurance"
+suggest = "keep"
+reason = "looks like insurance"
+senders = ['insurance', 'insur', 'policy', 'claim']
+
+[[category]]
+name = "Health"
+suggest = "keep"
+reason = "looks medical"
+senders = ['health', 'medical', 'hospital', 'clinic', 'pharmacy', 'kp\.org', 'doctor', 'dental']
+
+[[category]]
+name = "Legal"
+suggest = "keep"
+reason = "looks legal"
+senders = ['court', 'legal', 'lawyer', 'attorney', 'notary']
+
+[[category]]
+name = "School"
+suggest = "keep"
+reason = "looks like a school or university"
+senders = ['school', 'university', '\.edu\b', 'college', 'academy']
+
+[[category]]
+name = "Shopping & orders"
+senders = ['order', 'shop', 'store', 'amazon', 'flipkart', 'ebay', 'myntra', 'deals', 'offers', 'sale']
+
+[[category]]
+name = "Travel"
+senders = ['airline', 'airways', 'travel', 'booking', 'expedia', 'makemytrip', 'hotel', 'irctc', 'uber', 'lyft']
+
+[[category]]
+name = "Social"
+senders = ['facebook', 'linkedin', 'twitter', 'instagram', 'quora', 'pinterest', 'reddit', 'social']
+
+[[category]]
+name = "News & newsletters"
+senders = ['news', 'digest', 'newsletter', 'weekly', 'daily', 'substack', 'medium']
+
+[[category]]
+name = "Jobs"
+senders = ['jobs?\b', 'careers', 'naukri', 'monster', 'indeed', 'recruit']
+
+[[category]]
+name = "Bills & utilities"
+senders = ['billing', 'electric', 'power', 'water', 'gas\b', 'telecom', 'mobile', 'broadband', 'airtel',
+           'jio', 'vodafone', 'tatasky', 'comcast', 'verizon', 't-mobile']

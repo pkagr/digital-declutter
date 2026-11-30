@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<nav class="crumbs small">
+  <a href="/groups?by={{ by }}">Groups</a> ›
+  <a href="/mail?scope={{ scope|urlencode }}">{{ scope }}</a>
+  {% if topic %} › <span>{{ topic }}</span>{% endif %}
+</nav>
+<div class="pagehead">
+  <h1>{{ topic or scope }}</h1>
+  <span class="muted" id="mail-total" hx-get="{{ here }}" hx-trigger="job-finished from:body, mail-trashed from:body" hx-disinherit="*" hx-swap="outerHTML" hx-select="#mail-total">{{ "{:,}".format(total) }} messages · {{ total_size|size }}</span>
+</div>
+{% if topic %}<p class="muted small">From {{ scope }}. <a href="/mail?scope={{ scope|urlencode }}">See all mail from {{ scope }}</a></p>{% endif %}
+
+<form class="toolbar" method="get" action="/mail">
+  <input type="hidden" name="scope" value="{{ scope }}"><input type="hidden" name="topic" value="{{ topic }}">
+  <input type="text" name="q" value="{{ q }}" placeholder="Filter by subject">
+  <select name="sort" data-submit>
+    {% for k, n in [("size", "Largest first"), ("newest", "Newest first"), ("oldest", "Oldest first")] %}
+    <option value="{{ k }}" {{ 'selected' if sort == k }}>{{ n }}</option>{% endfor %}
+  </select>
+  <button type="submit">Apply</button>
+  {% if total > rows|length %}<span class="muted small">Showing the first {{ rows|length }}</span>{% endif %}
+</form>
+
+<form data-collect data-selectable="pick">
+  <div class="quickselect">
+    <span class="muted small">Select:</span>
+    <button type="button" data-quick="all">All</button>
+    <button type="button" data-quick="big">Over 5 MB</button>
+    <button type="button" data-quick="stale">Older than 2 years</button>
+    <button type="button" data-quick="none">None</button>
+    <span class="muted small hint">or <strong>drag</strong> across rows · <strong>Shift-click</strong> for a range</span>
+  </div>
+  <div class="scroll"><table class="pick">
+    <thead><tr><th class="chk"><input type="checkbox" title="Select all" data-check-all="pick"></th>
+      <th>Date</th><th class="num">Size</th><th>Subject</th>{% if by == "domain" %}<th class="hide-sm">From</th>{% endif %}<th></th></tr></thead>
+    <tbody>
+    {% for m in rows %}
+    {% set starred = ',STARRED,' in m.labels %}
+    <tr data-size="{{ m.size }}" data-last="{{ m.ts or 0 }}" class="{{ 'locked' if starred }} {{ 'queued' if m.id in queued }}">
+      <td class="chk"><input type="checkbox" name="pick" value="{{ m.id }}" {{ 'disabled' if starred }}
+          title="{{ 'Starred mail is always kept' if starred else '' }}"></td>
+      <td class="nowrap">{{ m.ts|date }}</td>
+      <td class="num">{{ m.size|size }}</td>
+      <td class="truncate" title="{{ m.subject }}"><a class="subj" href="/message/{{ m.id }}" data-preview="{{ m.id }}">{{ m.subject or "(no subject)" }}</a>
+        {% if starred %}<span class="tag">★ kept</span>{% endif %}{% if m.id in queued %}<span class="tag statustag queuedtag">in queue</span>{% endif %}
+        {% if ',IMPORTANT,' in m.labels %}<span class="tag">important</span>{% endif %}
+        {% for lbl in m.labels|userlabels %}<span class="tag label">{{ lbl }}</span>{% endfor %}</td>
+      {% if by == "domain" %}<td class="small hide-sm">{{ m.sender }}</td>{% endif %}
+      <td class="nowrap"><button type="button" class="small-btn" data-preview="{{ m.id }}">Preview</button></td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">No messages here.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+
+  {% set sel_kind = "ids" %}{% set sel_title = 'Selected mails from ' ~ scope ~ (' · ' ~ topic if topic else '') %}{% include "_actionbar.html" %}
+</form>
+{% endblock %}

@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block content %}
+{% set scanned = cached[0] > 0 %}
+<h1>{{ "Setup" if setup.credentials and scanned else "Get started" }}</h1>
+{% if setup.credentials and scanned %}
+<div class="notice ok setupdone"><strong>You're all set ✓</strong> {{ "{:,}".format(cached[0]) }} mails ({{ cached[1]|size }}) scanned.
+  <a class="btn primary" href="/suggestions">Open Suggestions →</a> <a class="btn" href="/scan">Scan again</a></div>
+{% else %}
+<p>digital-declutter runs only on this computer and helps you free space in Gmail: it scans your mailbox, suggests what to clean
+  up, and moves nothing until you review and confirm. Three steps, about 10 minutes:</p>
+{% endif %}
+
+<div class="card access">
+  <h2 class="sub" style="margin-top:0">What it needs, and why</h2>
+  <table class="small">
+    <tr><th>Access</th><th>Used for</th><th>Needed?</th><th></th></tr>
+    <tr><td><strong>Google sign-in file</strong> (your own free Google Cloud app)<br>
+        <span class="muted">Gmail permissions: <em>read</em> (gmail.readonly) and, when you first clean up, <em>modify</em> (gmail.modify)</span></td>
+      <td>Reading mail when you open it, moving mail to Trash, adding labels, sending photos on</td>
+      <td><strong>Required</strong></td><td>{{ "✓" if setup.credentials else "—" }}</td></tr>
+    <tr><td><strong>Gmail app password</strong> (IMAP)</td>
+      <td>Fast scan (minutes instead of hours), Empty Trash, moving mail to another account</td>
+      <td>Strongly recommended</td><td>{{ "✓" if setup.imap else "—" }}</td></tr>
+    <tr><td><strong>Microsoft app ID</strong> or another account's app password</td>
+      <td>Moving mail to Hotmail / Outlook.com or another mailbox; sending photos to OneDrive</td>
+      <td>Optional</td><td>{{ "✓" if setup.outlook else "—" }}</td></tr>
+  </table>
+  <p class="muted small" style="margin-bottom:0">Everything is saved only in <code>{{ home }}</code> on this computer, with owner-only permissions.
+    Nothing is sent anywhere except to Google (and Microsoft, if you use it). Mail moved to Trash stays recoverable for
+    30 days; only <em>Empty Trash</em> deletes for good, and it always asks first.</p>
+</div>
+
+<details class="step" {{ "" if setup.credentials else "open" }}><summary>{% if setup.credentials %}<span class="ok">✓</span> {% endif %}Step 1 · Google sign-in file <span class="muted small">(required · about 5 minutes)</span></summary>
+<div class="card">
+  <p>Google requires every tool that changes Gmail to use its own sign-in "client". You create one for yourself; it is free,
+    and nobody else can use it.</p>
+  <ol>
+    <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console → New project</a>,
+      name it e.g. <code>declutter</code>, and create it.</li>
+    <li>Open <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener">Gmail API</a>
+      and click <strong>Enable</strong>.</li>
+    <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> →
+      <strong>Get started</strong>: app name <code>declutter</code>, your email, audience <strong>External</strong>.
+      Then <strong>Audience → Test users → Add users</strong> and add your own Gmail address. Leave it in <em>Testing</em>.</li>
+    <li><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a> → <strong>Create client</strong> →
+      type <strong>Desktop app</strong> → Create → <strong>Download JSON</strong>. You get a file named like
+      <code>client_secret_1234-abc.apps.googleusercontent.com.json</code> in your Downloads folder.</li>
+    <li><strong>Choose that file below, as it is.</strong> You don't need to rename or move it: the app saves a private copy as
+      <code>{{ credentials_path }}</code>. You can delete the downloaded file afterwards.</li>
+  </ol>
+  <form hx-post="/setup/credentials" hx-encoding="multipart/form-data" hx-target="#cred-result" class="toolbar">
+    <input type="file" name="file" accept=".json,application/json" required>
+    <button type="submit" class="primary">{{ "Replace" if setup.credentials else "Save" }} sign-in file</button>
+  </form>
+  <div id="cred-result"></div>
+  <p class="muted small">The first time the app reads or changes mail, a browser tab asks you to sign in. Google warns that the app
+    "isn't verified" — it is your own app, so choose <strong>Continue</strong>. Revoke access any time at
+    <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">myaccount.google.com/permissions</a>.</p>
+</div>
+</details>
+
+<details class="step" {{ "" if setup.imap else "open" }}><summary>{% if setup.imap %}<span class="ok">✓</span> {% endif %}Step 2 · Gmail app password <span class="muted small">(strongly recommended · 2 minutes)</span></summary>
+<div class="card">
+  <p>Through Google's API a new app can read only about 5 mails per second, so a big mailbox takes hours to scan.
+    With an <strong>app password</strong> (IMAP) it reads hundreds per second. Your normal password does not work here.</p>
+  <ol>
+    <li>Turn on <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener">2-Step Verification</a> if it is off.</li>
+    <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">App passwords</a>, name it <code>declutter</code>,
+      click <strong>Create</strong>, and copy the 16-letter password.</li>
+    <li>If IMAP is off: Gmail → Settings → <strong>Forwarding and POP/IMAP</strong> → Enable IMAP.</li>
+    <li>Enter your address and the app password, then <strong>Save and test</strong>:</li>
+  </ol>
+  <form hx-post="/setup/imap" hx-target="#imap-result" class="toolbar" data-secret autocomplete="off">
+    <input type="text" name="address" placeholder="you@gmail.com" value="{{ setup.gmail_address }}" required style="width:240px">
+    <input type="password" name="password" placeholder="{{ 'saved — leave blank to keep' if setup.imap else 'app password (16 letters)' }}"
+           autocomplete="new-password" style="width:240px">
+    <button type="submit" class="primary">Save and test</button>
+  </form>
+  <div id="imap-result"></div>
+  <p class="muted small">An app password gives full access to the mailbox. Delete it on the same Google page when you no longer use this app.</p>
+</div>
+</details>
+
+<details class="step" id="scanstep" {{ "" if scanned else "open" }} hx-get="/setup" hx-select="#scanstep" hx-swap="outerHTML"
+         hx-trigger="job-finished from:body" hx-disinherit="*">
+  <summary>{% if scanned %}<span class="ok">✓</span> {% endif %}Step 3 · Scan your mailbox <span class="muted small">(minutes with an app password)</span></summary>
+<div class="card">
+  <p>The scan saves only each mail's sender, subject, size, date and labels in a private file on this computer — not the
+    mail itself. Newest mail comes first, so you can start looking at suggestions while it runs.</p>
+  {% if scanned %}<p><strong>{{ "{:,}".format(cached[0]) }} mails</strong> ({{ cached[1]|size }}) scanned.</p>{% endif %}
+  <div class="toolbar">
+    {% if setup.imap %}
+    <button class="primary" hx-post="/scan/start" hx-vals='{"mode": "imap"}' hx-target="#job-slot">{{ "Scan again" if scanned else "Start scan" }}</button>
+    {% elif setup.credentials %}
+    <button class="primary" hx-post="/scan/start" hx-vals='{"mode": "api_full"}' hx-target="#job-slot">{{ "Scan again" if scanned else "Start scan (slow without step 2)" }}</button>
+    {% else %}
+    <button class="primary" disabled>Start scan</button><span class="muted small">Do step 1 (and ideally step 2) first.</span>
+    {% endif %}
+    {% if scanned and setup.credentials %}<a class="btn primary" href="/suggestions">Open Suggestions →</a>{% endif %}
+  </div>
+  {% if scanned and not setup.credentials %}<p class="notice warn small">Scanned. To move mail to Trash or add labels, finish step 1.</p>{% endif %}
+  <p class="muted small">Progress shows at the top of every page. Scan again any time to pick up new mail.</p>
+</div>
+</details>
+
+<details class="step"><summary>{% if setup.outlook %}<span class="ok">✓</span> {% endif %}Step 4 · Another account to move mail into <span class="muted small">(optional)</span></summary>
+<div class="card">
+  <p>To keep some mail (e.g. bank notices) in another account — Hotmail, Yahoo, iCloud, another Gmail… — before
+    freeing space here, or to send photos to OneDrive. Connect it on the <a href="/move">Move to another account</a> page;
+    it shows step-by-step instructions for your provider.</p>
+  <a class="btn" href="/move">{{ "Open Move page" if setup.outlook else "Connect another account" }}</a>
+</div>
+</details>
+
+<p class="muted small">Want different suggestions? Rules for what kind of mail a sender sends and what to suggest are in a
+  plain text file; copy and edit it as <code>{{ rules_path }}</code> (see the README).</p>
+{% endblock %}

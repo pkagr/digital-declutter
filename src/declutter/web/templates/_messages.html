@@ -1,0 +1,7 @@
+<table class="small" style="margin:8px 0">
+  <tr><th>Date</th><th class="num">Size</th><th>Subject</th><th>Labels</th></tr>
+  {% for m in rows %}
+  <tr><td>{{ m.ts|date }}</td><td class="num">{{ m.size|size }}</td><td class="truncate" title="{{ m.subject }}">{{ m.subject }}</td>
+    <td class="small">{% if ',STARRED,' in m.labels %}<span class="tag">★</span>{% endif %}{% for lbl in m.labels|userlabels %}<span class="tag label">{{ lbl }}</span>{% endfor %}</td></tr>
+  {% endfor %}
+</table>

@@ -1,0 +1,31 @@
+{% if message %}<div class="notice warn">{{ message }}</div>{% endif %}
+{% for plan in plans or [] %}
+<div class="plan">
+  <h2 style="margin-top:0">Review — {{ "Move to Trash" if plan.action == "trash" else "Add label “" ~ plan.label ~ "”" }}</h2>
+  <p><strong>{{ "{:,}".format(plan.summary.selected) }} messages</strong>{% if plan.summary.cached %}, about
+    <strong>{{ plan.summary.size|size }}</strong>{% endif %}. <span class="muted">Nothing has changed yet. Check the list, then confirm.</span></p>
+  {% if plan.summary.excluded_important or plan.summary.excluded_starred %}
+  <p class="notice warn small">Left out:
+    {%- if plan.summary.excluded_important %} <strong>{{ "{:,}".format(plan.summary.excluded_important) }}</strong> marked Important
+      (use “Include Important” on a queue item, then run the dry run again){% endif -%}
+    {%- if plan.summary.excluded_important and plan.summary.excluded_starred %};{% endif -%}
+    {%- if plan.summary.excluded_starred %} <strong>{{ "{:,}".format(plan.summary.excluded_starred) }}</strong> starred (always kept){% endif -%}
+  .</p>
+  {% endif %}
+  {% if plan.summary.senders %}
+  <table class="small"><tr><th class="num">Mails</th><th class="num">Size</th><th>Sender</th></tr>
+    {% for s, c, z in plan.summary.senders %}<tr><td class="num">{{ "{:,}".format(c) }}</td><td class="num">{{ z|size }}</td><td>{{ s }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  {% if plan.summary.selected %}
+  <form class="toolbar" hx-post="/plans/{{ plan.token }}/execute" hx-target="#job-slot">
+    <button type="submit" class="{{ 'danger' if plan.action == 'trash' else 'primary' }}" autofocus>
+      {% set n = plan.summary.selected %}{% set noun = "mail" if n == 1 else "mails" %}
+      {{ ("Move " ~ "{:,}".format(n) ~ " " ~ noun ~ " to Trash") if plan.action == "trash"
+         else ("Add label to " ~ "{:,}".format(n) ~ " " ~ noun) }}</button>
+    {% if modal %}<button type="button" data-close-modal>Cancel</button>{% endif %}
+    <span class="muted small">Valid for 15 minutes. Mail stays recoverable in Trash for 30 days.</span>
+  </form>
+  {% endif %}
+</div>
+{% endfor %}

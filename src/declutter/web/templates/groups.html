@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Groups</h1>
+<p class="muted">Mail clubbed by {{ by }}. Open <em>Topics</em> to see its conversations, or <em>Mails</em> to pick individual emails. Queue a whole
+  {{ by }}, single topics or single mails for Trash or a label. Starred mail is never selected.</p>
+{% if year or category %}<div class="toolbar">Showing
+  {% if year %}<span class="filterchip">year {{ year }} <a href="/groups?by={{ by }}&category={{ category }}" title="Remove">✕</a></span>{% endif %}
+  {% if category %}<span class="filterchip">{{ category|label }} <a href="/groups?by={{ by }}&year={{ year }}" title="Remove">✕</a></span>{% endif %}
+</div>{% endif %}
+<form class="toolbar" hx-get="/groups" hx-target="#group-rows" hx-push-url="true" hx-trigger="change, submit">
+  <input type="hidden" name="year" value="{{ year }}">
+  <select name="by"><option value="sender" {{ 'selected' if by == 'sender' }}>By sender</option>
+    <option value="domain" {{ 'selected' if by == 'domain' }}>By domain</option></select>
+  <select name="category"><option value="">All categories</option>
+    {% for c in categories %}<option value="{{ c }}" {{ 'selected' if category == c }}>{{ c|label }}</option>{% endfor %}</select>
+  <select name="sort">{% for s, n in [("size","Largest first"),("count","Most mail first"),("recent","Most recent")] %}
+    <option value="{{ s }}" {{ 'selected' if sort == s }}>{{ n }}</option>{% endfor %}</select>
+  <input type="text" name="q" value="{{ q }}" placeholder="Search sender or name">
+  <button type="submit">Filter</button>
+</form>
+<div class="scroll"><table>
+  <thead><tr><th>{{ by|capitalize }}</th><th class="num">Mails</th><th class="num">Size</th><th class="hide-sm">Years</th>
+    <th>Suggestion</th><th></th></tr></thead>
+  <tbody id="group-rows">{% include "_group_rows.html" %}</tbody>
+</table></div>
+{% endblock %}

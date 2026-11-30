@@ -1,0 +1,10 @@
+<h2 style="margin-top:0">📁 {{ folder }} <span class="muted small">· {{ acct.address }}</span></h2>
+{% if error %}<div class="notice error">{{ error }}</div>
+{% elif msgs %}
+<p class="muted small">The {{ msgs|length }} newest mails in this folder.</p>
+<div class="scroll" style="max-height:60vh"><table class="small">
+  <tr><th>Date</th><th class="num">Size</th><th>Subject</th><th>From</th></tr>
+  {% for m in msgs %}<tr><td class="nowrap">{{ m.ts|date }}</td><td class="num">{{ m.size|size }}</td>
+    <td class="truncate" title="{{ m.subject }}">{{ m.subject or "(no subject)" }}</td><td class="truncate">{{ m.sender }}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">This folder is empty.</p>{% endif %}

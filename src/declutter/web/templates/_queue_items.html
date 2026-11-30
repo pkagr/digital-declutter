@@ -1,0 +1,20 @@
+<table>
+  <tr><th>Action</th><th>What</th><th>Options</th><th></th></tr>
+  {% for q in items %}
+  <tr>
+    <td>{% if q.action == "trash" %}<span class="pill delete">trash</span>{% else %}<span class="pill review">label: {{ q.label }}</span>{% endif %}</td>
+    <td class="truncate" title="{{ q.title }}">{{ q.title }}</td>
+    <td class="small muted">{{ q.selection.kind }}{% if q.selection.older_than_days %} · older than {{ q.selection.older_than_days }} days{% endif %}
+      · Starred always kept</td>
+    <td class="nowrap actions">
+      {% if q.selection.kind != "ids" %}
+      <button hx-post="/queue/{{ q.id }}/important" hx-target="#queue-items"
+              title="Gmail marks many bulk mails Important automatically">
+        {{ "✓ Including Important" if q.selection.include_important else "Include Important" }}</button>
+      {% endif %}
+      <button hx-post="/queue/{{ q.id }}/remove" hx-target="#queue-items">Remove</button></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">Empty. Add groups from <a href="/suggestions">Suggestions</a>, <a href="/groups">Groups</a> or <a href="/attachments">Large mail</a>.</td></tr>
+  {% endfor %}
+</table>

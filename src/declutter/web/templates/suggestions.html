@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <h1>Suggestions</h1>
+  <label class="small muted">Group by
+    <select data-nav>
+      <option value="/suggestions?by=sender&only={{ only }}" {{ 'selected' if by == 'sender' }}>sender</option>
+      <option value="/suggestions?by=domain&only={{ only }}" {{ 'selected' if by == 'domain' }}>domain</option>
+    </select></label>
+</div>
+
+<nav class="tabs" id="tabs" hx-get="{{ here }}" hx-trigger="job-finished from:body, mail-trashed from:body" hx-disinherit="*" hx-swap="outerHTML" hx-select="#tabs">
+  {% for key, title, hint in [("delete", "Safe to delete", "bulk mail, newsletters, promotions"),
+                              ("review", "Needs a look", "people, mailing lists, mixed senders"),
+                              ("keep", "Keep", "statements, receipts, medical, starred")] %}
+  <a class="tab {{ key }} {{ 'active' if only == key }}" href="/suggestions?by={{ by }}&only={{ key }}">
+    <span class="tab-title">{{ title }}</span>
+    <span class="tab-num">{{ tabs[key].count }} {{ by }}{{ "s" if tabs[key].count != 1 }} · {{ tabs[key].size|size }}</span>
+    <span class="tab-hint">{{ hint }}</span>
+  </a>
+  {% endfor %}
+</nav>
+
+
+
+<form id="pick-form" data-selectable="key">
+  <div class="quickselect">
+  <span class="muted small">Select:</span>
+  <button type="button" data-quick="all">All</button>
+  <button type="button" data-quick="big">Over 5 MB</button>
+  <button type="button" data-quick="many">50+ mails</button>
+  <button type="button" data-quick="stale">Nothing since 2 years</button>
+  <button type="button" data-quick="unsub">Has unsubscribe</button>
+  <button type="button" data-quick="none">None</button>
+  <span class="muted small hint">or <strong>drag</strong> across rows · <strong>Shift-click</strong> for a range</span>
+</div>
+  <div class="scroll"><table class="pick">
+    <thead><tr>
+      <th class="chk"><input type="checkbox" title="Select all" data-check-all="key"></th>
+      <th>{{ by|capitalize }}</th><th class="num">Mails</th><th class="num">Size</th>
+      <th class="hide-sm">Years</th><th>Why</th></tr></thead>
+    <tbody>
+    {% for g in rows %}
+    <tr {{ 'class=queued' if g.key in queued }} data-size="{{ g.size }}" data-count="{{ g.count }}" data-last="{{ g.last or 0 }}" data-unsub="{{ 1 if g.unsub else 0 }}">
+      <td class="chk"><input type="checkbox" name="key" value="{{ g.key }}"></td>
+      <td><strong>{{ g.key }}</strong>{% if g.key in queued %} <span class="tag statustag queuedtag">in queue</span>{% endif %}{% if g.name and by == "sender" %}<div class="muted small">{{ g.name }}</div>{% endif %}</td>
+      <td class="num">{{ "{:,}".format(g.count) }}</td><td class="num">{{ g.size|size }}</td>
+      <td class="small nowrap hide-sm">{{ g.first|years(g.last) }}</td>
+      <td class="small muted">{% if g.category %}<span class="tag kind">{{ g.category }}</span> {% endif %}{{ g.reason }}
+        <a class="peek" href="/mail?scope={{ (g.key if by == 'sender' else '@' ~ g.key)|urlencode }}" title="See the individual mails">mails →</a></td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">Nothing in this tab.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+
+  {% set sel_kind = by %}{% set show_important = True %}{% include "_actionbar.html" %}
+</form>
+{% endblock %}

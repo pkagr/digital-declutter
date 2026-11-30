@@ -1,0 +1,3 @@
+{% if error %}<span class="small" style="color:#991b1b">{{ error }}</span>
+{% elif not files %}<span class="muted small">no attachments</span>
+{% else %}<div class="small">{% for f in files %}{{ f.name }} <span class="muted">({{ f.size|size }})</span><br>{% endfor %}</div>{% endif %}

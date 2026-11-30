@@ -1,0 +1,25 @@
+{# Shared bottom bar for selectable tables. Needs: sel_kind ("sender"|"domain"|"ids"); optional sel_title, show_important. #}
+<input type="hidden" name="kind" value="{{ sel_kind }}">
+{% if sel_title %}<input type="hidden" name="title" value="{{ sel_title }}">{% endif %}
+<div class="actionbar" id="actionbar" hidden>
+  <span class="selinfo"><strong id="sel-count">0</strong> selected · <span id="sel-size">0 B</span></span>
+  {% if show_important %}
+  <label class="small"><input type="checkbox" name="include_important" value="true" checked>
+    include mail Gmail auto-marked Important</label>
+  {% else %}<input type="hidden" name="include_important" value="true">{% endif %}
+  <span class="spacer"></span>
+  <button type="button" class="danger" hx-post="/selection/plan" hx-vals='{"action": "trash"}' hx-target="#modal-body"
+          title="Shows exactly what will be moved, then asks you to confirm">Move to Trash…</button>
+  <button type="button" hx-post="/selection/queue" hx-vals='{"action": "trash"}' hx-target="#bar-result"
+          title="Collect now, review and confirm everything together later">Add to queue</button>
+  <span class="labelgroup">
+    <input type="text" name="label" placeholder="Label, e.g. Archive" size="14">
+    <button type="button" hx-post="/selection/plan" hx-vals='{"action": "label"}' hx-target="#modal-body">Label…</button>
+  </span>
+  <button type="button" hx-post="/selection/media" hx-target="#bar-result"
+          title="Save every photo and video attached to the selected mails into one .zip (Gmail is not changed)">📷 Photos &amp; videos</button>
+  <button type="button" hx-post="/onedrive/dialog" hx-target="#modal-body"
+          title="Upload the photos and videos of the selected mails to a OneDrive album">☁ OneDrive…</button>
+  <button type="button" data-clear>Clear</button>
+  <span id="bar-result" class="barresult"></span>
+</div>

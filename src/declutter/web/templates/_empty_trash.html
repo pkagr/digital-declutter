@@ -1,0 +1,22 @@
+<div class="plan">
+  <h2 style="margin-top:0">Empty Gmail Trash</h2>
+  {% if count is none and not error %}
+    <p>Emptying Trash from here needs the fast-scan app password (<a href="/setup">Setup, step 2</a>).</p>
+    <p>Or do it in Gmail itself: open <a href="https://mail.google.com/mail/u/0/#trash" target="_blank" rel="noopener">Gmail → Trash</a>
+      and click <strong>Empty Trash now</strong> at the top. Gmail does this on its servers, so it is quick there too.</p>
+  {% elif error %}
+    <div class="notice error">{{ error }}</div>
+  {% elif count == 0 %}
+    <p>Gmail Trash is already empty.</p>
+  {% else %}
+    <p><strong>{{ "{:,}".format(count) }} messages</strong> are in Gmail Trash{% if cached[1] %}, about
+      <strong>{{ cached[1]|size }}</strong>{% endif %}. Deleting them frees that space right away instead of after 30 days.</p>
+    <p class="notice warn small"><strong>This is permanent.</strong> Everything in Trash is deleted and cannot be recovered —
+      including anything that was already there before you used this tool. Mail outside Trash is never touched.</p>
+    <form class="toolbar" hx-post="/trash/empty/{{ token }}" hx-target="#job-slot">
+      <label><input type="checkbox" name="understood" value="yes" required> I understand this can't be undone</label>
+      <button type="submit" class="danger">Delete {{ "{:,}".format(count) }} messages forever</button>
+      <button type="button" data-close-modal>Cancel</button>
+    </form>
+  {% endif %}
+</div>

@@ -1,0 +1,37 @@
+<div class="plan" id="onedrive-dialog"
+  {% if signing_in %}hx-get="/onedrive/dialog/{{ plan.token }}" hx-trigger="every 3s" hx-target="#modal-body"{% endif %}>
+  <h2 style="margin-top:0">☁ Send photos &amp; videos to OneDrive</h2>
+  <p>From <strong>{{ plan.description }}</strong> — {{ "{:,}".format(plan.summary.selected) }} mail{{ "s" if plan.summary.selected != 1 }}.
+    <span class="muted">Only attached photos and videos are sent; small images such as logos are skipped.</span></p>
+  {% if error %}<div class="notice error small">{{ error }}</div>{% endif %}
+
+  {% if not client_id %}
+  <p>OneDrive uses the same one-time Microsoft app ID as Hotmail. Set it up on the
+    <a href="/move">Move to another account</a> page (choose Outlook.com / Hotmail), then come back here.</p>
+
+  {% elif signing_in %}
+  <p><strong>Allow access to OneDrive</strong> (one time):</p>
+  <ol>
+    <li>Open <a href="{{ signing_in.verification_uri }}" target="_blank" rel="noopener"><strong>{{ signing_in.verification_uri }}</strong></a></li>
+    <li>Enter <code class="bigcode">{{ signing_in.user_code }}</code></li>
+    <li>Sign in with the Microsoft account whose OneDrive you want, and allow "access your files".</li>
+  </ol>
+  <p class="muted small"><span class="spinner"></span> Waiting… this dialog continues by itself.</p>
+
+  {% elif not ready %}
+  <p>This app needs your permission once to save files to OneDrive. You'll get a short code to enter on Microsoft's site.</p>
+  <button type="button" class="primary" hx-post="/onedrive/signin/{{ plan.token }}" hx-target="#modal-body">Connect OneDrive</button>
+
+  {% else %}
+  <form hx-post="/onedrive/send/{{ plan.token }}" hx-target="#job-slot" class="stack">
+    <label>Album name <input type="text" name="album" value="{{ plan.label }}" maxlength="100" required></label>
+    <p class="small muted">Files go to <code>Pictures/From Gmail/&lt;album name&gt;</code> and into the album of that name
+      (an existing album with the same name gets the new photos added). Each file is dated when the photo was taken,
+      or the mail's date if the photo has no date, so OneDrive's timeline shows it at the right time.
+      Photos already sent to this album are skipped.</p>
+    <div class="toolbar"><button type="submit" class="primary" autofocus>Send to OneDrive</button>
+      <button type="button" data-close-modal>Cancel</button>
+      <span class="muted small">Runs in the background; Gmail is not changed.</span></div>
+  </form>
+  {% endif %}
+</div>

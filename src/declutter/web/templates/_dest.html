@@ -1,0 +1,99 @@
+<aside class="destpane" id="dest" hx-disinherit="*"
+  {% if signing_in %}hx-get="/move/account" hx-trigger="every 3s" hx-swap="outerHTML"
+  {% elif folders %}hx-get="/move/account?fresh=1" hx-trigger="job-finished from:body" hx-swap="outerHTML"{% endif %}>
+<div class="card">
+{% if error %}<div class="notice error small">{{ error }}</div>{% endif %}
+
+{% if edit or not acct.configured %}
+  <h2 class="sub">Connect the other account</h2>
+  <p class="small">The account you want to move mail <em>into</em>. It shows up here with its folders, so you can drag mail onto them.</p>
+  <form hx-post="/move/account" hx-target="#dest" hx-swap="outerHTML" autocomplete="off" class="stack" data-provider-form>
+    <label>Provider
+      <select name="provider" data-provider-select>
+        {% for key, (pname, _host, _url) in providers.items() %}
+        <option value="{{ key }}" {{ 'selected' if acct.kind == key or (not acct.kind and key == 'outlook') }}>{{ pname }}</option>{% endfor %}
+      </select></label>
+    <label>Email address <input type="email" name="address" value="{{ acct.address }}" placeholder="you@hotmail.com" required></label>
+
+    <div data-for="outlook">
+      <details class="howto" {{ 'open' if not acct.client_id }}><summary><strong>Hotmail / Outlook.com needs a one-time Microsoft app ID</strong> — how to get it (about 10 minutes)</summary>
+        <p class="small">Microsoft stopped accepting passwords from mail apps in 2024. Every app now needs its own
+          free "app registration", and a personal Hotmail account needs a (free) Azure directory to create one —
+          that is why entra.microsoft.com said <code>AADSTS50020 … does not exist in tenant</code>.</p>
+        <ol class="small">
+          <li>Open <a href="https://azure.microsoft.com/free" target="_blank" rel="noopener">azure.microsoft.com/free</a> →
+            <strong>Try Azure for free</strong> and sign in with <strong>your Hotmail address</strong>. It asks for a phone number and a card
+            to verify you; registering an app is free and nothing is charged.</li>
+          <li>Open <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Entra → App registrations</a>
+            → <strong>New registration</strong>. Name: <code>digital-declutter</code>. Supported account types:
+            <strong>Personal Microsoft accounts only</strong>. Leave Redirect URI empty → <strong>Register</strong>.</li>
+          <li>In the app: <strong>Authentication</strong> → <em>Advanced settings</em> → <strong>Allow public client flows: Yes</strong> → <strong>Save</strong>.</li>
+          <li>On the app's <strong>Overview</strong>, copy the <strong>Application (client) ID</strong> and paste it below.</li>
+        </ol>
+        <p class="muted small">Then you sign in to Hotmail once with a short code. Remove access any time at
+          <a href="https://account.live.com/consent/Manage" target="_blank" rel="noopener">account.live.com/consent/Manage</a>.</p>
+      </details>
+      <label>Application (client) ID <input type="text" name="client_id" value="{{ acct.client_id }}" placeholder="00000000-0000-0000-0000-000000000000"></label>
+    </div>
+
+    <div data-for="yahoo icloud gmail aol fastmail zoho imap" hidden>
+      <details class="howto" open><summary><strong>Use an app password</strong>, not your normal password</summary>
+        <ol class="small">
+          <li>Turn on 2-step verification for that account (the provider requires it for app passwords).</li>
+          <li>Create an app password{% for key, (pname, _h, url) in providers.items() if url %}<span data-for="{{ key }}" hidden>:
+            <a href="{{ url }}" target="_blank" rel="noopener">{{ pname }} security page</a></span>{% endfor %}.
+            Name it <code>digital-declutter</code>.</li>
+          <li>Paste it below. It is saved only on this computer (owner-only file) and used just to sign in to that mailbox.</li>
+        </ol>
+      </details>
+      <div data-for="imap" hidden><label>IMAP server <input type="text" name="host" value="{{ acct.host if acct.kind == 'imap' }}" placeholder="imap.example.com"></label></div>
+      <label>App password <input type="password" name="password" placeholder="{{ 'saved — leave empty to keep' if acct.password else 'app password' }}" autocomplete="new-password"></label>
+    </div>
+
+    <div class="toolbar"><button type="submit" class="primary">Save and connect</button>
+      {% if acct.configured %}<button type="button" hx-get="/move/account" hx-target="#dest" hx-swap="outerHTML">Cancel</button>{% endif %}</div>
+  </form>
+
+{% elif signing_in %}
+  <h2 class="sub">Sign in to {{ acct.address }}</h2>
+  <ol>
+    <li>Open <a href="{{ signing_in.verification_uri }}" target="_blank" rel="noopener"><strong>{{ signing_in.verification_uri }}</strong></a></li>
+    <li>Enter this code: <code class="bigcode">{{ signing_in.user_code }}</code></li>
+    <li>Sign in as <strong>{{ acct.address }}</strong> and allow access.</li>
+  </ol>
+  <p class="muted small"><span class="spinner"></span> Waiting for you to finish… this panel updates by itself.</p>
+
+{% elif needs_sign_in %}
+  <h2 class="sub">{{ acct.name }}</h2>
+  <p class="small">{{ acct.address }}</p>
+  <p>Sign in once so this app can open your folders. You'll get a short code to enter on Microsoft's site.</p>
+  <div class="toolbar">
+    <button type="button" class="primary" hx-post="/move/signin" hx-target="#dest" hx-swap="outerHTML">Sign in to Microsoft</button>
+    <button type="button" hx-get="/move/account?edit=1" hx-target="#dest" hx-swap="outerHTML">Change account</button>
+  </div>
+
+{% else %}
+  <div class="desthead">
+    <div><strong>{{ acct.address }}</strong><div class="muted small">{{ acct.name }}</div></div>
+    <span class="spacer"></span>
+    <button type="button" class="small-btn" title="Refresh folders" hx-get="/move/account?fresh=1" hx-target="#dest" hx-swap="outerHTML">↻</button>
+    <button type="button" class="small-btn" hx-get="/move/account?edit=1" hx-target="#dest" hx-swap="outerHTML">Change</button>
+  </div>
+  <p class="muted small droptip">Drop mail on a folder. <strong>⇢</strong> sends the selected mails without dragging.</p>
+  <ul class="folders">
+    {% for f in folders %}
+    <li class="folder" data-drop-folder="{{ f.name }}" style="--depth: {{ f.depth }}">
+      <button type="button" class="folderopen" hx-get="/move/folder?name={{ f.name|urlencode }}" hx-target="#modal-body"
+              title="See what is in {{ f.name }}">📁 <span class="truncate">{{ f.leaf }}</span></button>
+      <span class="muted small">{{ "{:,}".format(f.count) if f.count is not none }}</span>
+      <button type="button" class="small-btn sendhere" data-send-here="{{ f.name }}" title="Move the selected mails to {{ f.name }}">⇢</button>
+    </li>
+    {% else %}<li class="muted small">No folders found.</li>{% endfor %}
+  </ul>
+  <form class="toolbar newfolder" hx-post="/move/folder" hx-target="#dest" hx-swap="outerHTML">
+    <input type="text" name="name" placeholder="New folder, e.g. Bank" required maxlength="100">
+    <button type="submit">Create</button>
+  </form>
+{% endif %}
+</div>
+</aside>

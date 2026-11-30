@@ -1,0 +1,25 @@
+<tr class="detail"><td colspan="6">
+  <div class="toolbar"><strong>Topics in {{ scope }}</strong>
+    <span class="muted small">R = you replied in that conversation · ★ = starred (always kept)</span>
+    <a class="btn" href="/mail?scope={{ scope|urlencode }}">Open all mails →</a></div>
+  <table>
+    <tr><th>Topic</th><th class="num">Mails</th><th class="num">Size</th><th class="hide-sm">Years</th><th></th></tr>
+    {% for t in topics %}
+    <tr>
+      <td class="truncate" title="{{ t.example }}">{{ t.topic }}
+        {% if t.replied %}<span class="tag">R</span>{% endif %}{% if t.starred %}<span class="tag">★</span>{% endif %}</td>
+      <td class="num">{{ t.count }}</td><td class="num">{{ t.size|size }}</td>
+      <td class="small nowrap hide-sm">{{ t.first|years(t.last) }}</td>
+      <td class="nowrap actions">
+        <a class="btn" href="/mail?scope={{ scope|urlencode }}&topic={{ t.topic|urlencode }}">Mails →</a>
+        <form class="inline" hx-post="/queue/add" hx-target="find .out">
+          <input type="hidden" name="kind" value="topic"><input type="hidden" name="scope" value="{{ scope }}">
+          <input type="hidden" name="value" value="{{ t.topic }}">
+          <input type="hidden" name="title" value="{{ scope }} · {{ t.topic }}">
+          <button type="submit">Queue Trash</button><span class="out"></span>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</td></tr>

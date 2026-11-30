@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Scan</h1>
+<p class="muted">A scan caches only metadata (sender, subject, size, date, labels) in a local SQLite file.
+  Message bodies and attachments are never downloaded.</p>
+<div class="cards">
+  <div class="card"><div class="muted">Cached</div><div class="big">{{ "{:,}".format(ov.total[0]) }}</div>
+    <div class="muted small">{{ ov.total[1]|size }}</div></div>
+  <div class="card"><div class="muted">Listed, not yet fetched</div><div class="big">{{ "{:,}".format(ov.pending) }}</div></div>
+</div>
+
+<h2>Fast: IMAP (recommended)</h2>
+<p>About 100–500 messages per second, newest mail first — you can browse and act on results while it runs. Needs a Google app password in <code>.env</code>. Also removes cache entries for mail
+  deleted elsewhere.</p>
+<button class="primary" hx-post="/scan/start" hx-vals='{"mode": "imap"}' hx-target="#job-slot" {{ 'disabled' if not has_imap }}>Start IMAP scan</button>
+{% if not has_imap %}<span class="muted small">Needs an app password — <a href="/setup">Setup, step 2</a>.</span>{% endif %}
+
+<h2>Standard: Gmail API</h2>
+<p>Uses read-only OAuth access, no app password. Slow on new Cloud projects (about 5 messages per second); resumable.</p>
+<div class="toolbar">
+  <button hx-post="/scan/start" hx-vals='{"mode": "api_full"}' hx-target="#job-slot" {{ 'disabled' if not has_credentials }}>List and fetch everything</button>
+  <button hx-post="/scan/start" hx-vals='{"mode": "api_resume"}' hx-target="#job-slot" {{ 'disabled' if not has_credentials }}>Resume fetching</button>
+  {% if not has_credentials %}<span class="muted small">Needs the Google sign-in file — <a href="/setup">Setup, step 1</a>.</span>{% endif %}
+</div>
+{% endblock %}
