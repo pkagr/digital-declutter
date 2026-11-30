@@ -14,7 +14,7 @@
       <div><span class="muted">From</span> {{ msg.from }}</div>
       <div><span class="muted">To</span> {{ msg.to }}{% if msg.cc %} · <span class="muted">Cc</span> {{ msg.cc }}{% endif %}</div>
       <div><span class="muted">Date</span> {{ msg.date }} · <span class="muted">Size</span> {{ msg.size|size }}
-        {% if starred %}<span class="tag">★ starred</span>{% endif %}{% if important %}<span class="tag">important</span>{% endif %}
+        {% if starred %}<span class="tag">★ starred</span> {% with mid = message_id %}{% include "_unstar.html" %}{% endwith %}{% endif %}{% if important %}<span class="tag">important</span>{% endif %}
         {% for lbl in user_labels %}<span class="tag label">{{ lbl }}</span>{% endfor %}
         {% if queued %}<span class="tag statustag queuedtag">in queue</span>{% endif %}</div>
     </div>

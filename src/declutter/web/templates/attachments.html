@@ -23,7 +23,7 @@
     <tr data-size="{{ m.size }}" data-last="{{ m.ts or 0 }}" class="{{ 'queued' if m.id in queued }}">
       <td class="chk"><input type="checkbox" name="pick" value="{{ m.id }}" {{ 'disabled title=starred' if ',STARRED,' in m.labels }}></td>
       <td>{{ m.ts|date }}</td><td class="num">{{ m.size|size }}</td><td class="small hide-sm">{{ m.sender }}</td>
-      <td class="truncate" title="{{ m.subject }}"><a class="subj" href="/message/{{ m.id }}" data-preview="{{ m.id }}">{{ m.subject or "(no subject)" }}</a>{% if ',STARRED,' in m.labels %} <span class="tag">★</span>{% endif %}{% if m.id in queued %}<span class="tag statustag queuedtag">in queue</span>{% endif %}
+      <td class="truncate" title="{{ m.subject }}"><a class="subj" href="/message/{{ m.id }}" data-preview="{{ m.id }}">{{ m.subject or "(no subject)" }}</a>{% if ',STARRED,' in m.labels %} <span class="tag">★</span> {% with mid = m.id %}{% include "_unstar.html" %}{% endwith %}{% endif %}{% if m.id in queued %}<span class="tag statustag queuedtag">in queue</span>{% endif %}
         {% for lbl in m.labels|userlabels %}<span class="tag label">{{ lbl }}</span>{% endfor %}</td>
       <td><button type="button" class="small-btn" data-preview="{{ m.id }}">Preview</button></td>
     </tr>

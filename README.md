@@ -148,7 +148,7 @@ delete the data folder.
 
 - **Trash first.** Cleanup moves mail to Trash (recoverable for 30 days). Only *Empty Trash* deletes for
   good, and only what is already in Trash, after a review and a tick box.
-- **Starred mail is never selected**; mail Gmail marks *Important* is left out unless you include it,
+- **Starred mail is never selected** (click **☆ Unstar** first if you do want to delete it); mail Gmail marks *Important* is left out unless you include it,
   and reviews say how many were left out and why.
 - **Review freezes the exact mails**; confirming acts on those only, within 15 minutes.
 - **Moves copy first**; the Gmail copy goes to Trash only after the other account has it.

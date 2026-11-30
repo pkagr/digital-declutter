@@ -9,6 +9,12 @@
   <h1>{{ topic or scope }}</h1>
   <span class="muted" id="mail-total" hx-get="{{ here }}" hx-trigger="job-finished from:body, mail-trashed from:body" hx-disinherit="*" hx-swap="outerHTML" hx-select="#mail-total">{{ "{:,}".format(total) }} messages · {{ total_size|size }}</span>
 </div>
+{% set ns = namespace(starred=0) %}{% for m in rows %}{% if ',STARRED,' in m.labels %}{% set ns.starred = ns.starred + 1 %}{% endif %}{% endfor %}
+{% set starred_here = ns.starred %}
+{% if starred_here %}<p class="small">★ {{ starred_here }} starred mail{{ "s" if starred_here != 1 }} here {{ "is" if starred_here == 1 else "are" }} always kept.
+  <button type="button" class="small-btn unstar" data-own-ids hx-post="/unstar" hx-swap="outerHTML"
+          hx-vals='{"scope": {{ scope|tojson|forceescape }}, "topic": {{ topic|tojson|forceescape }}}'
+          hx-confirm="Remove the star from every starred mail from {{ scope }}{{ ' about ' ~ topic if topic }}? They can then be selected for Trash. You can star them again in Gmail.">☆ Unstar all starred</button></p>{% endif %}
 {% if topic %}<p class="muted small">From {{ scope }}. <a href="/mail?scope={{ scope|urlencode }}">See all mail from {{ scope }}</a></p>{% endif %}
 
 <form class="toolbar" method="get" action="/mail">
@@ -43,7 +49,7 @@
       <td class="nowrap">{{ m.ts|date }}</td>
       <td class="num">{{ m.size|size }}</td>
       <td class="truncate" title="{{ m.subject }}"><a class="subj" href="/message/{{ m.id }}" data-preview="{{ m.id }}">{{ m.subject or "(no subject)" }}</a>
-        {% if starred %}<span class="tag">★ kept</span>{% endif %}{% if m.id in queued %}<span class="tag statustag queuedtag">in queue</span>{% endif %}
+        {% if starred %}<span class="tag">★ kept</span> {% with mid = m.id %}{% include "_unstar.html" %}{% endwith %}{% endif %}{% if m.id in queued %}<span class="tag statustag queuedtag">in queue</span>{% endif %}
         {% if ',IMPORTANT,' in m.labels %}<span class="tag">important</span>{% endif %}
         {% for lbl in m.labels|userlabels %}<span class="tag label">{{ lbl }}</span>{% endfor %}</td>
       {% if by == "domain" %}<td class="small hide-sm">{{ m.sender }}</td>{% endif %}

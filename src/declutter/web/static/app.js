@@ -244,7 +244,7 @@ const PENDING_TEXT = { label: "labelling…", trash: "moving to Trash…", move:
 // Selectable forms marked data-collect send the ticked message ids as one comma-separated "ids" field.
 document.body.addEventListener("htmx:configRequest", (e) => {
   const form = e.detail.elt.closest && e.detail.elt.closest("form[data-collect]");
-  if (form) {
+  if (form && !e.detail.elt.closest("[data-own-ids]")) {
     const ids = [...form.querySelectorAll('input[name="pick"]:checked')].map((c) => c.value);
     e.detail.parameters["ids"] = ids.join(",");
     if (typeof e.detail.parameters.delete === "function") e.detail.parameters.delete("pick");
@@ -518,3 +518,23 @@ document.body.addEventListener("htmx:afterSettle", () => document.querySelectorA
 
 // Setup: after a successful save, show the result briefly, then reload so the next step opens.
 document.body.addEventListener("setup-saved", () => setTimeout(() => location.reload(), 1500));
+
+// Unstarred mail can now be selected: unlock its rows in place; full views reload to update their panels.
+document.body.addEventListener("mail-unstarred", (e) => {
+  const { ids = [], bulk = false } = e.detail || {};
+  if (bulk || document.querySelector(".msgmain")) { setTimeout(() => location.reload(), 600); return; }
+  const preview = document.querySelector("#modal[open] .preview");
+  if (preview && ids.length === 1) {
+    setTimeout(() => htmx.ajax("GET", `/message/${ids[0]}/preview`, { target: "#modal-body", swap: "innerHTML" }), 600);
+  }
+  for (const id of ids) {
+    document.querySelectorAll(`input[name="pick"][value="${CSS.escape(id)}"]`).forEach((box) => {
+      box.disabled = false;
+      box.title = "";
+      const row = box.closest("tr");
+      if (!row) return;
+      row.classList.remove("locked");
+      row.querySelectorAll(".tag").forEach((t) => { if (t.textContent.startsWith("★")) t.remove(); });
+    });
+  }
+});

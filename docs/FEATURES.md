@@ -34,7 +34,8 @@ Everything digital-declutter can do today. It runs on your own computer as a sma
   data folder to add categories, keywords, personal domains or important-subject patterns, or to
   change thresholds; yours are applied first. Mistakes are reported, naming the file, when the app
   starts.
-- **Protective defaults:** starred mail is never selected; senders whose subjects look like
+- **Protective defaults:** starred mail is never selected (use **☆ Unstar** on a mail, in the preview, or
+  *Unstar all starred* on a sender's page when you do want to clean it up); senders whose subjects look like
   statements, receipts, bookings or medical/legal mail are kept or sent to review.
 
 ## Selecting and acting

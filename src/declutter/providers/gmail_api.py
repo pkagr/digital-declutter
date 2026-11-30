@@ -87,16 +87,21 @@ def run_batched(service, ids: Sequence[str], make_request: Callable[[str], objec
     return failed + pending
 
 
-def batch_modify_with_retry(msgs, ids: list[str], add_label: str) -> bool:
+def batch_modify_with_retry(msgs, ids: list[str], add_label: str = "", remove_label: str = "") -> bool:
+    body: dict = {"ids": ids}
+    if add_label:
+        body["addLabelIds"] = [add_label]
+    if remove_label:
+        body["removeLabelIds"] = [remove_label]
     for attempt in range(MAX_RETRIES + 1):
         try:
-            msgs.batchModify(userId="me", body={"ids": ids, "addLabelIds": [add_label]}).execute()
+            msgs.batchModify(userId="me", body=body).execute()
             return True
         except Exception as exc:  # noqa: BLE001 - retry throttling, report anything else
             if attempt < MAX_RETRIES and is_retryable(exc):
                 time.sleep(min(2 ** (attempt + 2), 60))
                 continue
-            log.warning("Adding %s to a batch of %d messages failed: %s", add_label, len(ids), exc)
+            log.warning("Changing labels (%s) on a batch of %d messages failed: %s", body, len(ids), exc)
             return False
     return False
 
@@ -277,6 +282,12 @@ class GmailApi:
                 return lbl["id"]
         return labels.create(userId="me", body={"name": name, "labelListVisibility": "labelShow",
                                                 "messageListVisibility": "show"}).execute()["id"]
+
+    def unstar(self, ids: Sequence[str]) -> int:
+        """Remove the star (reversible: star again in Gmail). Returns how many were changed."""
+        msgs = self.service(SCOPE_MODIFY).users().messages()
+        return sum(len(chunk) for chunk in chunked(list(ids), MODIFY_BATCH_SIZE)
+                   if batch_modify_with_retry(msgs, list(chunk), remove_label="STARRED"))
 
     def add_label(self, ids: Sequence[str], name: str, progress: Progress = no_progress,
                   stop: threading.Event | None = None) -> int:

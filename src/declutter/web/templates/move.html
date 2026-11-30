@@ -71,7 +71,7 @@
           <td class="nowrap">{{ m.ts|date }}</td>
           <td class="num">{{ m.size|size }}</td>
           <td class="truncate" title="{{ m.subject }}"><a class="subj" href="/message/{{ m.id }}" data-preview="{{ m.id }}">{{ m.subject or "(no subject)" }}</a>
-            {% if starred %}<span class="tag" title="Starred mail is copied but never put in Trash">★ stays in Gmail</span>{% endif %}
+            {% if starred %}<span class="tag" title="Starred mail is copied but never put in Trash">★ stays in Gmail</span> {% with mid = m.id %}{% include "_unstar.html" %}{% endwith %}{% endif %}
             {% for lbl in m.labels|userlabels %}<span class="tag label">{{ lbl }}</span>{% endfor %}</td>
           {% if kind != "sender" %}<td class="small hide-sm truncate">{{ m.sender }}</td>{% endif %}
         </tr>

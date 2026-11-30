@@ -210,6 +210,13 @@ def with_temp_ids(conn: sqlite3.Connection, ids: Iterable[str]) -> None:
     conn.executemany("INSERT OR IGNORE INTO temp.sel VALUES (?)", ((i,) for i in ids))
 
 
+def remove_label_cached(conn: sqlite3.Connection, ids: Iterable[str], name: str) -> None:
+    with_temp_ids(conn, ids)
+    conn.execute("UPDATE messages SET labels = replace(labels, ?, ',') WHERE id IN (SELECT id FROM temp.sel)",
+                 (f",{name},",))
+    conn.commit()
+
+
 def add_label_cached(conn: sqlite3.Connection, ids: Iterable[str], name: str) -> None:
     """Record a label just added in Gmail, so pages show it without a new scan."""
     with_temp_ids(conn, ids)

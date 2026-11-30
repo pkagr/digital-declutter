@@ -23,6 +23,10 @@ class FakeApi:
     def list_ids(self, query, *a, **k):
         return ["c"]
 
+    def unstar(self, ids):
+        self.unstarred = getattr(self, "unstarred", []) + [sorted(ids)]
+        return len(ids)
+
 
 @pytest.fixture
 def app_client(db, settings):
@@ -566,3 +570,23 @@ def test_onedrive_uploads_run_in_parallel(app_client, settings, monkeypatch, db)
     job = wait_job(app)
     assert job.state == "done" and "Uploaded 12 photos" in job.result, job.result
     assert peak[0] > 1 and time.time() - started < 12 * 0.15  # several at once, faster than one by one
+
+
+def test_unstar_lets_a_starred_mail_be_trashed(app_client, db):
+    client, api, app = app_client
+    page = client.get("/mail?scope=deals@shop.com").text
+    assert "☆ Unstar" in page and "Unstar all starred" in page
+    client.post("/selection/plan", data={"kind": "ids", "ids": "b", "action": "trash"})
+    assert not any(p.ids for p in app.state.plans.values())  # starred b is never selected
+
+    r = client.post("/unstar", data={"ids": "b"})
+    assert "unstarred" in r.text and "mail-unstarred" in r.headers["HX-Trigger"]
+    assert api.unstarred == [["b"]]
+    assert ",STARRED," not in db.execute("SELECT labels FROM messages WHERE id='b'").fetchone()[0]
+    r = client.post("/selection/plan", data={"kind": "ids", "ids": "b", "action": "trash"})
+    assert "1 messages" in r.text or "1 mail" in r.text
+
+    db.execute("UPDATE messages SET labels = labels || 'STARRED,' WHERE id IN ('a', 'f')")
+    db.commit()
+    r = client.post("/unstar", data={"scope": "deals@shop.com"})  # every starred mail from the sender
+    assert "unstarred 2" in r.text and api.unstarred[-1] == ["a", "f"]

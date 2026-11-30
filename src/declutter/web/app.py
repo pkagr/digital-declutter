@@ -22,6 +22,7 @@ from collections import OrderedDict
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
@@ -926,6 +927,36 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
         item = QueueItem(uuid.uuid4().hex[:10], "trash", f"label {label}",
                          store.Selection(kind="label", value=label, include_important=True), "")
         return render(request, "_plan.html", plans=build_plans(conn, [item], "trash"), message="", modal=True)
+
+    @app.post("/unstar", response_class=HTMLResponse, dependencies=[Depends(csrf)])
+    def unstar(request: Request, ids: str = Form(""), scope: str = Form(""), topic: str = Form(""),
+               conn: sqlite3.Connection = Depends(db)):
+        """Remove the star from mails (one, or every starred one from a sender/domain), so they can be
+        selected for Trash. Reversible: star them again in Gmail."""
+        if scope:
+            clause, params = store._scope_clause(scope)
+            where = [clause, store.NOT_TRASH, "labels LIKE '%,STARRED,%'"]
+            if topic:
+                where.append("topic(subject) = ?")
+                params.append(topic)
+            picked = [r[0] for r in conn.execute(f"SELECT id FROM messages WHERE {' AND '.join(where)}", params)]
+        else:
+            picked = [i for i in ids.split(",") if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", i)][:1000]
+        if not picked:
+            return HTMLResponse('<span class="tag warntag">nothing starred</span>')
+        try:
+            done = state.api.unstar(picked)
+        except AuthError:
+            return HTMLResponse('<span class="tag warntag">needs Google sign-in (Setup, step 1)</span>')
+        except Exception as exc:  # noqa: BLE001
+            return HTMLResponse(f'<span class="tag warntag" title="{escape(str(exc))}">could not unstar</span>')
+        if done < len(picked):
+            return HTMLResponse('<span class="tag warntag">Gmail refused; try again</span>')
+        store.remove_label_cached(conn, picked, "STARRED")
+        store.log_action(conn, "unstar", f"{scope or 'selected mails'}{' · ' + topic if topic else ''}", done, 0)
+        response = HTMLResponse(f'<span class="tag oktag">☆ unstarred{f" {done:,}" if scope else ""}</span>')
+        response.headers["HX-Trigger"] = json.dumps({"mail-unstarred": {"ids": picked, "bulk": bool(scope)}})
+        return response
 
     @app.get("/labels", response_class=HTMLResponse)
     def labels_page(request: Request, conn: sqlite3.Connection = Depends(db)):

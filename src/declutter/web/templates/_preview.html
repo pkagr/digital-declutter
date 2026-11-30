@@ -8,7 +8,7 @@
     <div class="pv-actions">
       <span id="pv-status" class="small"></span>
       {% if trashed %}<span class="tag">in Trash</span>
-      {% elif starred %}<span class="tag" title="Starred mail is always kept">★ kept</span>
+      {% elif starred %}<span class="tag" title="Starred mail is always kept">★ kept</span> {% with mid = message_id %}{% include "_unstar.html" %}{% endwith %}
       {% else %}
       <button type="button" class="danger" data-pv="trash" hx-post="/message/{{ message_id }}/trash"
               hx-target="#pv-status" title="Move to Trash and show the next mail (Delete key)">Trash → next</button>
