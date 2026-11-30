@@ -83,8 +83,12 @@ When the scan has run, the app opens on **Suggestions** from then on.
 3. **Move to another account** — Gmail on the left, the other account's folders on the right: drag mail
    (or a whole label or sender) onto a folder, then choose *Move* (copy, then Gmail copy to Trash) or
    *Copy only*.
-4. **Photos** — on a mail, or for many selected mails: *Download all (.zip)* or *☁ Send to OneDrive…*.
-5. **Free the space** — Gmail counts Trash against your storage until it's emptied (automatically after
+4. **Attachments to OneDrive** — on the Move page, switch the right side to **☁ OneDrive** and drag mail
+   (or a label or sender) onto a OneDrive folder. Choose all attachments or only photos and videos, then
+   what happens in Gmail: **replace the attachments with OneDrive links** (the mail stays — same sender,
+   date, labels and conversation — but the space is freed), keep the mail, or move it to Trash.
+5. **Photos** — on a mail, or for many selected mails: *Download all (.zip)* or *☁ Send to OneDrive…* (album).
+6. **Free the space** — Gmail counts Trash against your storage until it's emptied (automatically after
    30 days). **Empty Trash…** on the Overview page does it now; it is the only permanent action and asks first.
 
 Long tasks (scans, trashing, moves, uploads) run in the background; keep working while they run.

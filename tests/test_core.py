@@ -119,3 +119,25 @@ senders = ['my-society']
             suggest.use_rules(tmp_path)
     finally:
         suggest.use_rules(None)
+
+
+def test_relink_swaps_exactly_the_named_parts_even_when_nested():
+    import email
+    from email.message import EmailMessage
+
+    from declutter.relink import Moved, replace_attachments
+    m = EmailMessage()
+    m["From"], m["Subject"], m["Message-ID"] = "a@x.example", "Report", "<r@x>"
+    m.set_content("plain")
+    m.add_alternative("<p>html</p>", subtype="html")  # part 0 becomes multipart/alternative (0.0, 0.1)
+    m.add_attachment(b"%PDF" + b"x" * 5000, maintype="application", subtype="pdf", filename="report.pdf")  # part 1
+    m.add_attachment(b"keep me", maintype="text", subtype="plain", filename="notes.txt")  # part 2
+    moved = {"1": Moved("report.pdf", 5004, "https://od/1", "OneDrive")}
+    new = email.message_from_bytes(replace_attachments(m.as_bytes(), moved))
+    assert [p.get_filename() for p in new.walk() if p.get_filename()] == ["notes.txt"]
+    assert new.get_payload()[0].get_content_type() == "multipart/alternative"
+    assert b"https://od/1" in new.get_payload()[1].get_payload(decode=True)
+    assert new["Message-ID"] == "<r@x>" and "1 attachment" in new["X-Digital-Declutter"]
+    import pytest
+    with pytest.raises(ValueError):
+        replace_attachments(m.as_bytes(), {"9": Moved("x", 1, "u", "w")})

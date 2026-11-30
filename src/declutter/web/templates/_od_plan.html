@@ -1,0 +1,29 @@
+{% set n = plan.summary.selected %}
+<div class="plan">
+  <h2 style="margin-top:0">{{ "{:,}".format(n) }} mail{{ "s" if n != 1 }} → ☁ OneDrive › {{ plan.label or "OneDrive (top)" }}</h2>
+  <p>From <strong>{{ plan.description }}</strong>{% if plan.summary.cached %}, about <strong>{{ plan.summary.size|size }}</strong> of mail{% endif %}.
+    <span class="muted">Nothing has changed yet.</span></p>
+  {% if plan.summary.senders %}
+  <table class="small"><tr><th class="num">Mails</th><th class="num">Size</th><th>Sender</th></tr>
+    {% for s, c, z in plan.summary.senders %}<tr><td class="num">{{ "{:,}".format(c) }}</td><td class="num">{{ z|size }}</td><td>{{ s }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  <form hx-post="/onedrive/send/{{ plan.token }}/folder" hx-target="#job-slot" class="stack odplan">
+    <fieldset><legend>Upload</legend>
+      <label class="choice"><input type="radio" name="what" value="all" checked> All attachments <span class="muted small">(documents, archives, photos, videos…)</span></label>
+      <label class="choice"><input type="radio" name="what" value="media"> Only photos and videos</label>
+    </fieldset>
+    <fieldset><legend>Then, in Gmail</legend>
+      <label class="choice"><input type="radio" name="after" value="links" checked> <strong>Replace the attachments with OneDrive links</strong>
+        <span class="muted small">— the mail stays (same sender, date, labels, conversation) with a link to each file; the space is freed</span></label>
+      <label class="choice"><input type="radio" name="after" value="keep"> Keep the mails as they are <span class="muted small">(OneDrive gets a copy)</span></label>
+      <label class="choice"><input type="radio" name="after" value="trash"> Move the mails to Trash <span class="muted small">(once all their attachments are in OneDrive)</span></label>
+    </fieldset>
+    <div class="toolbar"><button type="submit" class="primary" autofocus>Upload</button>
+      <button type="button" data-close-modal>Cancel</button>
+      <span class="muted small">Runs in the background, several files at a time.</span></div>
+  </form>
+  {% if plan.summary.starred %}<p class="notice small">{{ "{:,}".format(plan.summary.starred) }} starred mail{{ "s" if plan.summary.starred != 1 }}: attachments are uploaded, but the mail itself is never changed or trashed.</p>{% endif %}
+  <p class="muted small">Links point to your own OneDrive (only you can open them). Originals go to Gmail's Trash and can be restored for 30 days.
+    Files already uploaded to this folder are not uploaded again.</p>
+</div>

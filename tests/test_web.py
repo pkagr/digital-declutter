@@ -592,3 +592,91 @@ def test_unstar_lets_a_starred_mail_be_trashed(app_client, db):
     db.commit()
     r = client.post("/unstar", data={"scope": "deals@shop.com"})  # every starred mail from the sender
     assert "unstarred 2" in r.text and api.unstarred[-1] == ["a", "f"]
+
+
+def _raw_for_media_message():
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"] = "x@shop.com", "me@gmail.com", "Trip"
+    m["Date"], m["Message-ID"] = "Tue, 10 Mar 2009 10:00:00 +0000", "<trip@shop.com>"
+    m.set_content("hi")
+    m.add_attachment(b"\xff\xd8" + b"x" * 20000, maintype="image", subtype="jpeg", filename="IMG_1.jpg")
+    m.add_attachment(b"tiny", maintype="image", subtype="png", filename="logo.png")
+    m.add_attachment(b"video-bytes" * 5000, maintype="application", subtype="octet-stream", filename="clip.MOV")
+    return m.as_bytes()
+
+
+class FakeFolderDrive:
+    uploads: list = []
+
+    def __init__(self, *a, **k):
+        pass
+
+    def signed_in(self):
+        return True
+
+    def folders(self, path=""):
+        return {"name": path or "root", "webUrl": "https://onedrive.example/root"}, [
+            {"name": "Documents", "folder": {"childCount": 3}}]
+
+    def ensure_folder(self, path):
+        return {"webUrl": f"https://onedrive.example/{path}"}
+
+    def upload(self, folder, name, data, when):
+        FakeFolderDrive.uploads.append((folder, name))
+        return {"id": name, "name": name, "webUrl": f"https://onedrive.example/{folder}/{name}"}
+
+
+def test_drop_mail_on_a_onedrive_folder_and_replace_attachments_with_links(app_client, settings, monkeypatch, db):
+    import email
+
+    from declutter.providers import onedrive
+    from declutter.util import save_env
+    client, api, app = app_client
+    api.get_full = _media_message
+    api.get_attachment = lambda mid, att: b"video-bytes" * 5000
+    api.get_raw = lambda mid: (_raw_for_media_message(), {"labelIds": ["INBOX", "Trips", "UNREAD"], "threadId": "t1"})
+    inserted = []
+
+    def insert(raw, labels, thread_id=""):
+        inserted.append((raw, labels, thread_id))
+        return {"id": "new1", "threadId": thread_id, "labelIds": labels, "sizeEstimate": len(raw),
+                "internalDate": "1236679200000", "payload": {"headers": [
+                    {"name": "From", "value": "x@shop.com"}, {"name": "Subject", "value": "Trip"}]}}
+    api.insert = insert
+    save_env(settings.env_path, {"OUTLOOK_CLIENT_ID": "00000000-0000-0000-0000-000000000001"})
+    FakeFolderDrive.uploads = []
+    monkeypatch.setattr(onedrive, "OneDrive", FakeFolderDrive)
+
+    pane = client.get("/move/onedrive").text
+    assert 'data-drop-folder="Documents"' in pane and 'data-drop-url="/move/onedrive/plan"' in pane
+    assert "☁ OneDrive" in client.get("/move/dest").text  # the tab used last is remembered
+    r = client.post("/move/onedrive/plan", data={"folder": "Documents", "kind": "ids", "ids": "a,b"})
+    assert "OneDrive › Documents" in r.text and "Replace the attachments with OneDrive links" in r.text
+    assert "1 starred mail" in r.text
+    token = next(t for t, p in app.state.plans.items() if p.action == "onedrive-folder")
+    r = client.post(f"/onedrive/send/{token}/folder", data={"what": "media", "after": "trash"})
+    assert "upload all their attachments" in r.text  # trashing after a photos-only upload would lose files
+
+    r = client.post(f"/onedrive/send/{token}/folder", data={"what": "all", "after": "links"})
+    assert r.headers["X-Job-Action"] == "move"
+    job = wait_job(app)
+    assert job.state == "done", job.result
+    assert {n for _, n in FakeFolderDrive.uploads} == {"IMG_1.jpg", "clip.MOV", "logo.png"}  # every attached file
+
+    assert len(inserted) == 1  # b is starred: uploaded, but the mail itself is never changed
+    raw, labels, thread = inserted[0]
+    assert labels == ["INBOX", "Trips", "UNREAD"] and thread == "t1"
+    new = email.message_from_bytes(raw)
+    assert new["Message-ID"] == "<trip@shop.com>" and new["Date"] == "Tue, 10 Mar 2009 10:00:00 +0000"
+    assert not [p.get_filename() for p in new.walk() if p.get_filename()]  # every uploaded file is now a link
+    body = b"".join(p.get_payload(decode=True) or b"" for p in new.walk() if p.get_content_type() == "text/html")
+    assert b"https://onedrive.example/Documents/IMG_1.jpg" in body and b"clip.MOV" in body
+    assert api.trashed == [["a"]] and "Replaced the attachments in 1 mail" in job.result
+    assert db.execute("SELECT subject FROM messages WHERE id = 'new1'").fetchone() == ("Trip",)
+
+    FakeFolderDrive.uploads = []  # dropping the same mail again uploads nothing twice
+    client.post("/move/onedrive/plan", data={"folder": "Documents", "kind": "ids", "ids": "b"})
+    token = next(t for t, p in app.state.plans.items() if p.action == "onedrive-folder")
+    client.post(f"/onedrive/send/{token}/folder", data={"what": "all", "after": "keep"})
+    assert wait_job(app).state == "done" and FakeFolderDrive.uploads == []

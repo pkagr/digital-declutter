@@ -17,7 +17,7 @@ from . import outlook
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 SCOPES = ["Files.ReadWrite"]
-CHUNK = 320 * 1024 * 16  # 5 MiB; Graph wants upload chunks in multiples of 320 KiB
+CHUNK = 320 * 1024 * 32  # 10 MiB; Graph wants upload chunks in multiples of 320 KiB (max 60 MiB)
 BATCH = 20  # requests per Graph $batch call (Graph's limit)
 TOKEN_TTL = 30 * 60  # reuse an access token this long (they last about an hour)
 HEADERS = {"X-FROM": "digital-declutter"}
@@ -115,6 +115,23 @@ class OneDrive:
                                                       "@microsoft.graph.conflictBehavior": "fail"}).json()
             parent = full
         return item or {}
+
+    def folders(self, path: str = "") -> tuple[dict, list[dict]]:
+        """The folder at path ("" = top of OneDrive) and its sub-folders, sorted by name."""
+        base = f"/me/drive/root:/{item_path(path)}:" if path.strip("/") else "/me/drive/root"
+        here = self.call("GET", f"{base}?$select=id,name,webUrl,folder").json()
+        url = f"{base}/children?$select=id,name,folder,size,webUrl&$top=200"
+        subs: list[dict] = []
+        while url:
+            body = self.call("GET", url).json()
+            subs += [c for c in body.get("value", []) if "folder" in c]
+            url = body.get("@odata.nextLink", "")
+        return here, sorted(subs, key=lambda c: c["name"].lower())
+
+    def create_folder(self, parent: str, name: str) -> dict:
+        where = f"/me/drive/root:/{item_path(parent)}:/children" if parent.strip("/") else "/me/drive/root/children"
+        return self.call("POST", where, json={"name": name, "folder": {},
+                                              "@microsoft.graph.conflictBehavior": "fail"}, ok=(200, 201, 409)).json()
 
     def upload(self, folder: str, name: str, data: bytes, when: datetime) -> dict:
         """Upload data as folder/name with created/modified set to when. Returns the new item."""

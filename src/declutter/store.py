@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS actions (
     ts INTEGER, kind TEXT, description TEXT, count INTEGER, bytes INTEGER, failed INTEGER
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS uploads (key TEXT, dest TEXT, name TEXT, size INTEGER, url TEXT,
+                                    PRIMARY KEY (key, dest));
 """
 
 

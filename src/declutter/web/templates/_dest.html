@@ -1,6 +1,7 @@
 <aside class="destpane" id="dest" hx-disinherit="*"
   {% if signing_in %}hx-get="/move/account" hx-trigger="every 3s" hx-swap="outerHTML"
   {% elif folders %}hx-get="/move/account?fresh=1" hx-trigger="job-finished from:body" hx-swap="outerHTML"{% endif %}>
+{% set tab = "account" %}{% include "_desttabs.html" %}
 <div class="card">
 {% if error %}<div class="notice error small">{{ error }}</div>{% endif %}
 

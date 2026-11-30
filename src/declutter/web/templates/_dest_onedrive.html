@@ -1,0 +1,57 @@
+<aside class="destpane" id="dest" hx-disinherit="*"
+  {% if signing_in %}hx-get="/move/onedrive?path={{ od_path|urlencode }}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+{% set tab = "onedrive" %}{% include "_desttabs.html" %}
+<div class="card">
+{% if error %}<div class="notice error small">{{ error }}</div>{% endif %}
+
+{% if not client_id %}
+  <h2 class="sub">Save attachments to OneDrive</h2>
+  <p class="small">Drag mail here to put its attachments (documents, photos, videos…) in a OneDrive folder — and,
+    if you like, replace them in the mail with links so the mail stays but the space is freed.</p>
+  <p class="small">OneDrive uses a one-time Microsoft app ID. Open the <strong>📬 Mail account</strong> tab, choose
+    <em>Outlook.com / Hotmail</em> and follow the steps there (you don't have to move mail to Hotmail).</p>
+
+{% elif signing_in %}
+  <h2 class="sub">Allow access to OneDrive</h2>
+  <ol>
+    <li>Open <a href="{{ signing_in.verification_uri }}" target="_blank" rel="noopener"><strong>{{ signing_in.verification_uri }}</strong></a></li>
+    <li>Enter <code class="bigcode">{{ signing_in.user_code }}</code></li>
+    <li>Sign in and allow "access your files".</li>
+  </ol>
+  <p class="muted small"><span class="spinner"></span> Waiting… this panel continues by itself.</p>
+
+{% elif not ready %}
+  <h2 class="sub">Save attachments to OneDrive</h2>
+  <p class="small">This app needs your permission once to save files to OneDrive. You'll get a short code to enter on Microsoft's site.</p>
+  <button type="button" class="primary" hx-post="/move/onedrive/signin" hx-target="#dest" hx-swap="outerHTML">Connect OneDrive</button>
+
+{% else %}
+  <nav class="crumbs small">
+    <a href="#" hx-get="/move/onedrive" hx-target="#dest" hx-swap="outerHTML">OneDrive</a>
+    {% for p, name in crumbs %} › <a href="#" hx-get="/move/onedrive?path={{ p|urlencode }}" hx-target="#dest" hx-swap="outerHTML">{{ name }}</a>{% endfor %}
+    {% if od_here.webUrl %} · <a href="{{ od_here.webUrl }}" target="_blank" rel="noopener">open ↗</a>{% endif %}
+  </nav>
+  <p class="muted small droptip">Drop mail on a folder to save its attachments there. <strong>⇢</strong> sends the selected mails.</p>
+  <ul class="folders">
+    <li class="folder here" data-drop-folder="{{ od_path }}" data-drop-url="/move/onedrive/plan">
+      <span class="folderopen">📂 <span class="truncate"><strong>{{ crumbs[-1][1] if crumbs else "OneDrive (top)" }}</strong></span></span>
+      <span class="muted small">this folder</span>
+      <button type="button" class="small-btn sendhere" data-send-here="{{ od_path }}" title="Save the selected mails' attachments here">⇢</button>
+    </li>
+    {% for f in subs %}{% set full = (od_path ~ "/" ~ f.name) if od_path else f.name %}
+    <li class="folder" data-drop-folder="{{ full }}" data-drop-url="/move/onedrive/plan" style="--depth: 1">
+      <button type="button" class="folderopen" hx-get="/move/onedrive?path={{ full|urlencode }}" hx-target="#dest" hx-swap="outerHTML"
+              title="Open {{ f.name }}">📁 <span class="truncate">{{ f.name }}</span></button>
+      <span class="muted small">{{ "{:,}".format(f.folder.childCount) if f.folder and f.folder.childCount is defined }}</span>
+      <button type="button" class="small-btn sendhere" data-send-here="{{ full }}" title="Save the selected mails' attachments in {{ f.name }}">⇢</button>
+    </li>
+    {% else %}<li class="muted small" style="padding-left:28px">No sub-folders.</li>{% endfor %}
+  </ul>
+  <form class="toolbar newfolder" hx-post="/move/onedrive/folder" hx-target="#dest" hx-swap="outerHTML">
+    <input type="hidden" name="path" value="{{ od_path }}">
+    <input type="text" name="name" placeholder="New folder here, e.g. Documents" required maxlength="100">
+    <button type="submit">Create</button>
+  </form>
+{% endif %}
+</div>
+</aside>

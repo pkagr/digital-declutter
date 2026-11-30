@@ -114,6 +114,13 @@ def is_media(part: dict) -> bool:
     return looks_media and (part.get("size") or 0) >= MIN_MEDIA_BYTES
 
 
+def is_attachment(part: dict) -> bool:
+    """A real attached file (documents, archives, media…), not an image embedded in the mail's layout."""
+    if is_media(part):
+        return True
+    return not part.get("inline") and bool(part.get("filename")) and (part.get("size") or 0) > 0
+
+
 def zip_name(name: str, taken: set[str]) -> str:
     """A unique, safe file name inside a zip (adds " (2)", " (3)"… on clashes)."""
     name = safe_filename(name)

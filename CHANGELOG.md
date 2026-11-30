@@ -13,6 +13,8 @@ First release.
   review it come from `data/rules.toml`; a `rules.toml` in the data folder extends or overrides it.
 - **Trash and labels:** done with Gmail's bulk call (1,000 messages per request), always after a review
   and a one-click confirmation (the command line asks you to type TRASH). Trash a whole label.
+- **Attachments to OneDrive:** drag mail onto a OneDrive folder; upload all attachments or only photos
+  and videos, then replace them in Gmail with OneDrive links (mail kept, space freed), keep, or trash.
 - **Unstar:** per mail, in the preview, or all starred mail from a sender, so it can be cleaned up.
 - **Empty Trash:** the only permanent action, after a review; resilient for very large Trash folders.
 - **Move to another account:** two-pane page; drag Gmail mail (rows, a label or a sender) onto folders of

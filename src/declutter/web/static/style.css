@@ -230,3 +230,10 @@ code.bigcode { font-size: 20px; letter-spacing: 2px; padding: 4px 10px; backgrou
 .mediabar { display: flex; align-items: center; gap: 12px; justify-content: space-between; margin: 12px 0; }
 .tag.kind { color: #6b21a8; border-color: #e9d5ff; background: #faf5ff; }
 header .badge .muted { color: inherit; }
+.desttabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.desttabs button { flex: 1; border-radius: 8px; background: #f3f4f6; }
+.desttabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.folder.here { background: #f8fafc; }
+.odplan fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.odplan legend { font-weight: 600; font-size: 13px; padding: 0 4px; }
+form.stack .odplan label.choice, .odplan label.choice { flex-direction: row; display: block; font-weight: normal; margin: 4px 0; }

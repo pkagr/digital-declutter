@@ -427,11 +427,13 @@ function selectedIds(form) {
   return rowsOf(form).map(boxOf).filter((b) => b && b.checked).map((b) => b.value);
 }
 
-function askMove(folder, values, form) {
+function askMove(target, values, form) {
+  // target: the folder element dropped on (a mail-account folder, or a OneDrive folder with data-drop-url)
   planForm = values.kind === "ids" ? form : null;
   planAction = "move";
-  const source = document.querySelector(`[data-drop-folder="${CSS.escape(folder)}"]`) || document.body;
-  htmx.ajax("POST", "/move/plan", { source, target: "#modal-body", swap: "innerHTML", values: { ...values, folder } });
+  const url = target.dataset.dropUrl || "/move/plan";
+  htmx.ajax("POST", url, { source: target, target: "#modal-body", swap: "innerHTML",
+                           values: { ...values, folder: target.dataset.dropFolder } });
 }
 
 document.addEventListener("mousedown", (e) => {
@@ -489,7 +491,7 @@ document.addEventListener("mouseup", (e) => {
   swallowClick = true;
   setTimeout(() => { swallowClick = false; }, 0);
   const folder = folderAt(e.clientX, e.clientY);
-  if (folder) askMove(folder.dataset.dropFolder, c.values, c.form);
+  if (folder) askMove(folder, c.values, c.form);
 }, true);
 
 document.addEventListener("click", (e) => {
@@ -503,7 +505,7 @@ document.addEventListener("click", (e) => {
     setTimeout(() => here.closest(".destpane").querySelector(".droptip").classList.remove("flash"), 1200);
     return;
   }
-  askMove(here.dataset.sendHere, { kind: "ids", ids: ids.join(",") }, form);
+  askMove(here.closest("[data-drop-folder]"), { kind: "ids", ids: ids.join(",") }, form);
 }, true);
 
 // Move page account form: show only the fields for the chosen provider.

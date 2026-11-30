@@ -75,6 +75,19 @@ Everything digital-declutter can do today. It runs on your own computer as a sma
   page explains each step), and Yahoo, iCloud, AOL, Zoho, Fastmail, another Gmail or any IMAP server
   with an app password.
 
+## Attachments to OneDrive
+
+- **Drag mail onto a OneDrive folder** (Move page → ☁ OneDrive tab): browse and create OneDrive folders,
+  drop selected mails, a whole label or a sender.
+- **All attachments or only photos and videos;** uploaded 6 at a time, big files in 10 MB pieces; each
+  file dated when the photo was taken or when the mail arrived. Files already uploaded are skipped.
+- **Replace attachments with links:** Gmail can't edit a mail, so the app adds a rebuilt copy — same
+  headers (sender, recipients, date, subject, Message-ID), labels and conversation — where each uploaded
+  attachment is replaced by a note with a link to the file in your OneDrive, then puts the original in
+  Trash (recoverable for 30 days). A 7 MB mail typically becomes ~20 KB. Images that are part of the
+  mail's design (logos) stay. Starred mail is never changed.
+- Or keep the mails as they are, or move them to Trash once all their attachments are in OneDrive.
+
 ## Photos and videos
 
 - **One-click zip** of every photo and video in a mail, or across many selected mails or whole senders

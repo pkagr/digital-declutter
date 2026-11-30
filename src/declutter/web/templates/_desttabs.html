@@ -1,0 +1,4 @@
+<div class="desttabs">
+  <button type="button" class="{{ 'on' if tab == 'account' }}" hx-get="/move/account/tab" hx-target="#dest" hx-swap="outerHTML">📬 Mail account</button>
+  <button type="button" class="{{ 'on' if tab == 'onedrive' }}" hx-get="/move/onedrive" hx-target="#dest" hx-swap="outerHTML">☁ OneDrive</button>
+</div>

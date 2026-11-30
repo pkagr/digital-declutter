@@ -247,6 +247,27 @@ class GmailApi:
         return self.service(SCOPE_READONLY).users().messages().get(
             userId="me", id=message_id, format="full").execute()
 
+    def get_raw(self, message_id: str) -> tuple[bytes, dict]:
+        """The original RFC 822 bytes, plus labelIds/threadId/internalDate."""
+        from ..viewer import b64url
+
+        msg = self.service(SCOPE_READONLY).users().messages().get(
+            userId="me", id=message_id, format="raw").execute()
+        return b64url(msg["raw"]), msg
+
+    def insert(self, raw: bytes, label_ids: Sequence[str], thread_id: str = "") -> dict:
+        """Add a message to the mailbox as if it had been received (nothing is sent), keeping the date
+        from its Date header. Returns the new message's metadata (for the local cache)."""
+        import base64
+
+        msgs = self.service(SCOPE_MODIFY).users().messages()
+        body: dict = {"raw": base64.urlsafe_b64encode(raw).decode(), "labelIds": list(label_ids)}
+        if thread_id:
+            body["threadId"] = thread_id
+        new = msgs.insert(userId="me", body=body, internalDateSource="dateHeader").execute()
+        return msgs.get(userId="me", id=new["id"], format="metadata",
+                        metadataHeaders=["From", "Subject", "List-Unsubscribe"]).execute()
+
     def get_attachment(self, message_id: str, attachment_id: str) -> bytes:
         from ..viewer import b64url
 

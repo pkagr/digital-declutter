@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
+import logging
 import os
 import re
 import secrets
@@ -31,7 +32,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, store, suggest, viewer
+from .. import __version__, relink, store, suggest, viewer
 from ..config import Settings
 from ..providers import gmail_imap, onedrive, other_account, outlook
 from ..providers.base import Stopped, check_stop
@@ -39,6 +40,7 @@ from ..providers.gmail_api import AuthError, GmailApi
 from ..util import chunked, human_size, load_env, save_env, subject_topic
 
 HERE = Path(__file__).parent
+log = logging.getLogger(__name__)
 MEDIA_LIMIT = 5000  # mails per photo/video download
 MEDIA_WORKERS = 6  # parallel Gmail fetches / OneDrive uploads; well within both services' limits
 GOOGLE_HINT = "If a Google sign-in tab opened in your browser, finish it there (first time only)."
@@ -181,6 +183,17 @@ class JobRunner:
 
 SYSTEM_LABELS = {"INBOX", "SENT", "STARRED", "IMPORTANT", "UNREAD", "DRAFT", "SPAM", "TRASH", "CHAT",
                  "\\Seen", "\\Draft", "\\Muted"}
+
+
+def _try(fn, *args):
+    """fn(*args), or None if it fails (logged); for per-mail steps where one failure shouldn't stop the rest."""
+    try:
+        return fn(*args)
+    except Stopped:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.warning("%s failed: %s", getattr(fn, "__name__", "step"), exc)
+        return None
 
 
 def _user_labels(labels: str) -> list[str]:
@@ -564,11 +577,12 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
         return (state.api.get_attachment(message_id, body["attachmentId"]) if body.get("attachmentId")
                 else viewer.b64url(body.get("data", "")))
 
-    def media_parts(raw: dict) -> list[tuple[dict, dict]]:
-        """(summary, raw part) for each photo or video in a full message."""
+    def media_parts(raw: dict, media_only: bool = True) -> list[tuple[dict, dict]]:
+        """(summary, raw part) for each photo or video (or, with media_only=False, every attachment)."""
+        wanted = viewer.is_media if media_only else viewer.is_attachment
         out = []
         for p in viewer.parse_message(raw)["parts"]:
-            part = viewer.find_part(raw, p["part_id"]) if viewer.is_media(p) else None
+            part = viewer.find_part(raw, p["part_id"]) if wanted(p) else None
             if part is not None:
                 out.append((p, part))
         return out
@@ -784,6 +798,143 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
         onedrive_sign_in.update(flow=flow, status=status)
         return onedrive_dialog(request, plan)
 
+    def onedrive_job(client_id: str, ids: list[str], description: str, folder: str, *, album: str = "",
+                     media_only: bool = True, after: str = "keep"):
+        """Background job: upload the attachments of ids (photos/videos only, or all) to a OneDrive folder,
+        in parallel; optionally add them to an album. Then, for mails whose attachments are all in OneDrive:
+        after="links" replaces them in Gmail with links (a rebuilt copy is added, the original trashed);
+        after="trash" moves the mails to Trash. Starred mail is never changed."""
+        dest = f"onedrive:{folder}"
+        what = "photos and videos" if media_only else "attachments"
+
+        def work(conn, runner: JobRunner):
+            drive = onedrive.OneDrive(settings, client_id)
+            folder_url = (drive.ensure_folder(folder) or {}).get("webUrl", "")
+            store.with_temp_ids(conn, ids)
+            dates = dict(conn.execute("SELECT m.id, m.internal_ts FROM messages m JOIN temp.sel s ON s.id = m.id"))
+            starred = {r[0] for r in conn.execute("SELECT m.id FROM messages m JOIN temp.sel s ON s.id = m.id "
+                                                  "WHERE labels LIKE '%,STARRED,%'")}
+            done = {r[0] for r in conn.execute("SELECT msgid FROM copied WHERE dest = ?", (dest,))}
+            item_ids: list[str] = []
+            uploaded = skipped = size = seen = 0
+            parts_of: dict[str, set[str]] = {}  # mail id -> keys of the attachments it has
+            names: dict[str, tuple[str, int]] = {}  # key -> (file name, size)
+            no_files: list[str] = []
+
+            def status() -> str:
+                return f"Uploading {what} · {uploaded:,} sent ({human_size(size)})"
+
+            def tasks():
+                nonlocal skipped, seen
+                for i, (mid, raw) in enumerate(fetch_mails(ids, runner.stop)):
+                    seen = i + 1
+                    runner.progress(status(), seen, len(ids))
+                    mail_date = datetime.fromtimestamp(dates[mid]) if dates.get(mid) else datetime.now()
+                    taken: set[str] = set()
+                    parts = media_parts(raw, media_only)
+                    if not parts:
+                        no_files.append(mid)
+                    for p, part in parts:
+                        key = f"{mid}:{p['part_id']}"
+                        parts_of.setdefault(mid, set()).add(key)
+                        names[key] = (p["filename"], p.get("size") or 0)
+                        if key in done:
+                            skipped += 1
+                            continue
+                        yield key, mid, part, viewer.zip_name(p["filename"], taken), mail_date
+
+            def upload(task) -> tuple[dict, int]:
+                _key, mid, part, name, mail_date = task
+                data = part_data(mid, part)
+                return drive.upload(folder, name, data, viewer.photo_taken(data) or mail_date), len(data)
+
+            for (key, *_), (item, nbytes) in run_parallel(tasks(), upload, runner.stop):
+                item_ids.append(item["id"])
+                done.add(key)
+                conn.execute("INSERT OR IGNORE INTO copied(msgid, dest) VALUES (?, ?)", (key, dest))
+                conn.execute("INSERT OR REPLACE INTO uploads VALUES (?, ?, ?, ?, ?)",
+                             (key, dest, item.get("name", names.get(key, ("", 0))[0]), nbytes, item.get("webUrl", "")))
+                conn.commit()
+                uploaded, size = uploaded + 1, size + nbytes
+                runner.progress(status(), seen, len(ids))
+
+            result = (f"Uploaded {uploaded:,} {what} ({human_size(size)}) to OneDrive › {folder}"
+                      + (f"; {skipped:,} were already there" if skipped else ""))
+            if album and item_ids:
+                runner.progress("Adding them to the album", len(ids), len(ids))
+                runner.current.url = drive.add_to_album(album, item_ids).get("webUrl", "")
+                result += f", and to the album “{album}”"
+            elif not album:
+                runner.current.url = folder_url
+            if uploaded:
+                store.log_action(conn, "copy", f"{description} -> OneDrive {folder}", uploaded, size)
+            if no_files:
+                result += f". {len(no_files):,} mail{'s' if len(no_files) != 1 else ''} had no {what}"
+            if after == "links":
+                return result + replace_with_links(conn, runner, parts_of, done, starred, names, dest, folder,
+                                                   folder_url, what)
+            if after != "trash":
+                return result + ". Gmail was not changed."
+            safe = [m for m, keys in parts_of.items() if keys <= done and m not in starred]
+            moved, failed = state.api.trash(conn, safe, runner.progress, runner.stop) if safe else (0, 0)
+            store.log_action(conn, "trash", f"attachments saved to OneDrive {folder}", moved, 0, failed)
+            kept = len(ids) - moved
+            return (result + f". Moved {moved:,} mail{'s' if moved != 1 else ''} whose {what} are all in OneDrive "
+                    f"to Trash" + (f"; {kept:,} stayed in Gmail (no {what}, starred, or not uploaded)"
+                                   if kept else "") + ".")
+
+        return work
+
+    def replace_with_links(conn, runner: JobRunner, parts_of: dict, done: set, starred: set, names: dict,
+                           dest: str, folder: str, folder_url: str, what: str) -> str:
+        """Swap uploaded attachments for OneDrive links: add a rebuilt copy of each mail, then trash the
+        original only once the copy is safely in Gmail."""
+        eligible = [m for m, keys in parts_of.items() if keys <= done and m not in starred]
+        if not eligible:
+            return ". No mail had all its " + what + " in OneDrive, so Gmail was not changed."
+        urls = {k: (n, z, u) for k, n, z, u in conn.execute("SELECT key, name, size, url FROM uploads WHERE dest = ?",
+                                                            (dest,))}
+        where = f"OneDrive › {folder}"
+
+        def relink_one(mid: str):
+            raw, meta = state.api.get_raw(mid)
+            moved = {}
+            for key in parts_of[mid]:
+                name, size = names.get(key, ("attachment", 0))
+                _n, stored_size, url = urls.get(key, (name, size, ""))
+                moved[key.split(":", 1)[1]] = relink.Moved(name, stored_size or size, url or folder_url, where)
+            new_raw = relink.replace_attachments(raw, moved)
+            labels = [lb for lb in meta.get("labelIds", []) if lb not in ("TRASH", "SPAM", "DRAFT", "CHAT")]
+            try:
+                new = state.api.insert(new_raw, labels, meta.get("threadId", ""))
+            except Exception:  # noqa: BLE001 - some system labels can't be set on insert; keep the user's own
+                new = state.api.insert(new_raw, [lb for lb in labels if lb in ("INBOX", "UNREAD", "STARRED",
+                                                                                "IMPORTANT") or not lb.isupper()],
+                                       meta.get("threadId", ""))
+            return new, len(raw) - len(new_raw)
+
+        replaced, saved, problems = [], 0, 0
+        for mid, result in run_parallel(eligible, lambda m: _try(relink_one, m), runner.stop):
+            if result is None or result[0].get("id") in (None, mid):  # failed, or Gmail kept only the original
+                problems += 1
+                continue
+            new, freed = result
+            conn.execute("INSERT OR IGNORE INTO ids(id) VALUES (?)", (new["id"],))
+            store.store_message(conn, new)
+            conn.commit()
+            replaced.append(mid)
+            saved += freed
+            runner.progress(f"Replacing attachments with links · {len(replaced):,} mails", len(replaced),
+                            len(eligible))
+        moved, failed = state.api.trash(conn, replaced, runner.progress, runner.stop) if replaced else (0, 0)
+        store.log_action(conn, "relink", f"attachments replaced by links to {where}", moved, saved, failed + problems)
+        text = (f". Replaced the {what} in {moved:,} mail{'s' if moved != 1 else ''} with OneDrive links "
+                f"(frees {human_size(saved)} once Trash is emptied; originals are in Trash for 30 days)")
+        kept = len(parts_of) - moved
+        if kept:
+            text += f"; {kept:,} stayed as they were (starred, not all uploaded, or Gmail refused)"
+        return text + "."
+
     @app.post("/onedrive/send/{token}", response_class=HTMLResponse, dependencies=[Depends(csrf)])
     def onedrive_send(request: Request, token: str, album: str = Form(...)):
         plan = state.plans.pop(token, None)
@@ -794,57 +945,7 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
         if not album:
             state.plans[token] = plan
             return onedrive_dialog(request, plan, "Give the album a name.")
-        folder = f"Pictures/From Gmail/{album}"
-        dest = f"onedrive:{folder}"
-
-        def work(conn, runner: JobRunner):
-            drive = onedrive.OneDrive(settings, client_id)
-            drive.ensure_folder(folder)
-            store.with_temp_ids(conn, plan.ids)
-            dates = dict(conn.execute("SELECT m.id, m.internal_ts FROM messages m JOIN temp.sel s ON s.id = m.id"))
-            done = {r[0] for r in conn.execute("SELECT msgid FROM copied WHERE dest = ?", (dest,))}
-            item_ids: list[str] = []
-            uploaded = skipped = size = seen = 0
-
-            def tasks():
-                nonlocal skipped, seen
-                for i, (mid, raw) in enumerate(fetch_mails(plan.ids, runner.stop)):
-                    seen = i + 1
-                    runner.progress(f"Uploading photos and videos · {uploaded:,} sent ({human_size(size)})",
-                                    seen, len(plan.ids))
-                    mail_date = datetime.fromtimestamp(dates[mid]) if dates.get(mid) else datetime.now()
-                    taken: set[str] = set()
-                    for p, part in media_parts(raw):
-                        key = f"{mid}:{p['part_id']}"
-                        if key in done:
-                            skipped += 1
-                            continue
-                        yield key, mid, part, viewer.zip_name(p["filename"], taken), mail_date
-
-            def upload(task) -> tuple[str, int]:
-                _key, mid, part, name, mail_date = task
-                data = part_data(mid, part)
-                item = drive.upload(folder, name, data, viewer.photo_taken(data) or mail_date)
-                return item["id"], len(data)
-
-            for (key, *_), (item_id, nbytes) in run_parallel(tasks(), upload, runner.stop):
-                item_ids.append(item_id)
-                conn.execute("INSERT OR IGNORE INTO copied(msgid, dest) VALUES (?, ?)", (key, dest))
-                conn.commit()
-                uploaded, size = uploaded + 1, size + nbytes
-                runner.progress(f"Uploading photos and videos · {uploaded:,} sent ({human_size(size)})",
-                                seen, len(plan.ids))
-            if not item_ids:
-                return ("No new photos or videos to upload" + (f" ({skipped:,} were already there)." if skipped
-                                                               else f" in {len(plan.ids):,} mails."))
-            runner.progress("Adding them to the album", len(plan.ids), len(plan.ids))
-            result = drive.add_to_album(album, item_ids)
-            runner.current.url = result.get("webUrl", "")
-            store.log_action(conn, "copy", f"{plan.description} -> OneDrive album {album}", uploaded, size)
-            return (f"Uploaded {uploaded:,} photos and videos ({human_size(size)}) to OneDrive › {folder} and the "
-                    f"album “{album}”" + (f"; {skipped:,} were already there" if skipped else "")
-                    + ". Gmail was not changed.")
-
+        work = onedrive_job(client_id, plan.ids, plan.description, f"Pictures/From Gmail/{album}", album=album)
         state.jobs.start(f"Send to OneDrive album “{album}”", work, detail=f"{len(plan.ids):,} mails")
         return render(request, "_job.html")
 
@@ -1273,6 +1374,7 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
                       title=title, labels=label_counts(conn), senders=senders)
 
     def account_pane(request: Request, fresh: bool = False, edit: bool = False, error: str = ""):
+        move_tab["tab"] = "account"
         acct = state.other()
         ctx = {"acct": acct, "providers": other_account.PROVIDERS, "edit": edit, "error": error,
                "signing_in": None, "folders": [], "needs_sign_in": False}
@@ -1376,6 +1478,132 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
             return account_pane(request, error=str(exc))
         return account_pane(request, fresh=True)
 
+    # ------------------------------------------------------------ OneDrive as a drop target on the Move page
+
+    move_tab = {"tab": "account"}
+
+    @app.get("/move/dest", response_class=HTMLResponse)
+    def move_dest(request: Request):
+        """The right-hand pane, on the tab used last (mail account or OneDrive)."""
+        return onedrive_pane(request) if move_tab["tab"] == "onedrive" else account_pane(request)
+
+    def clean_path(path: str) -> str:
+        parts = [" ".join(p.split()) for p in path.replace("\\", "/").split("/")]
+        if any(p in (".", "..") for p in parts):
+            raise HTTPException(400, "Bad folder")
+        return "/".join(p for p in parts if p)
+
+    def onedrive_pane(request: Request, path: str = "", error: str = ""):
+        move_tab["tab"] = "onedrive"
+        client_id = load_env(settings.env_path).get("OUTLOOK_CLIENT_ID", "")
+        ctx = {"od_path": path, "error": error, "client_id": client_id, "signing_in": None, "ready": False,
+               "od_here": {}, "subs": [], "crumbs": []}
+        if not client_id:
+            return render(request, "_dest_onedrive.html", **ctx)
+        if onedrive_sign_in.get("status", {}).get("ok"):
+            onedrive_sign_in.clear()
+        elif "error" in onedrive_sign_in.get("status", {}):
+            ctx["error"] = f"Microsoft sign-in failed: {onedrive_sign_in['status']['error']}"
+            onedrive_sign_in.clear()
+        elif onedrive_sign_in:
+            ctx["signing_in"] = onedrive_sign_in["flow"]
+            return render(request, "_dest_onedrive.html", **ctx)
+        drive = onedrive.OneDrive(settings, client_id)
+        try:
+            if not drive.signed_in():
+                return render(request, "_dest_onedrive.html", **ctx)
+            ctx["od_here"], ctx["subs"] = drive.folders(path)
+            ctx["ready"] = True
+        except Exception as exc:  # noqa: BLE001 - e.g. a folder that was deleted meanwhile
+            ctx["error"] = str(exc)
+            if path:
+                return onedrive_pane(request, "", f"{exc} Showing the top of OneDrive instead.")
+        parts = path.split("/") if path else []
+        ctx["crumbs"] = [("/".join(parts[:i + 1]), name) for i, name in enumerate(parts)]
+        return render(request, "_dest_onedrive.html", **ctx)
+
+    @app.get("/move/onedrive", response_class=HTMLResponse)
+    def move_onedrive(request: Request, path: str = ""):
+        return onedrive_pane(request, clean_path(path))
+
+    @app.get("/move/account/tab", response_class=HTMLResponse)
+    def move_account_tab(request: Request):
+        move_tab["tab"] = "account"
+        return account_pane(request)
+
+    @app.post("/move/onedrive/signin", response_class=HTMLResponse, dependencies=[Depends(csrf)])
+    def move_onedrive_signin(request: Request):
+        client_id = load_env(settings.env_path).get("OUTLOOK_CLIENT_ID", "")
+        if not client_id:
+            return onedrive_pane(request)
+        try:
+            flow, _thread, status = outlook.start_device_sign_in(settings, client_id, onedrive.SCOPES)
+        except Exception as exc:  # noqa: BLE001
+            return onedrive_pane(request, error=f"Could not start Microsoft sign-in: {exc}")
+        onedrive_sign_in.clear()
+        onedrive_sign_in.update(flow=flow, status=status)
+        return onedrive_pane(request)
+
+    @app.post("/move/onedrive/folder", response_class=HTMLResponse, dependencies=[Depends(csrf)])
+    def move_onedrive_folder(request: Request, path: str = Form(""), name: str = Form(...)):
+        path, name = clean_path(path), " ".join(name.split())
+        if not name or len(name) > 100 or any(c in name for c in '\\/:*?"<>|#%') or name in (".", ".."):
+            return onedrive_pane(request, path, 'Folder names can\'t be empty or contain \\ / : * ? " < > | # %.')
+        try:
+            onedrive.OneDrive(settings, load_env(settings.env_path).get("OUTLOOK_CLIENT_ID", "")).create_folder(
+                path, name)
+        except Exception as exc:  # noqa: BLE001
+            return onedrive_pane(request, path, str(exc))
+        return onedrive_pane(request, f"{path}/{name}" if path else name)
+
+    @app.post("/move/onedrive/plan", response_class=HTMLResponse, dependencies=[Depends(csrf)])
+    def move_onedrive_plan(request: Request, folder: str = Form(""), kind: str = Form("ids"), value: str = Form(""),
+                           ids: str = Form(""), q: str = Form(""), conn: sqlite3.Connection = Depends(db)):
+        prune_plans()
+        folder = clean_path(folder)
+        picked, description = selection_for_move(conn, kind, value, ids, q)
+        if not picked:
+            return render(request, "_notice.html", kind="error", text="Select some mail first.")
+        summary = store.summarize_ids(conn, picked, top=6)
+        summary["starred"] = conn.execute("SELECT COUNT(*) FROM messages m JOIN temp.sel s ON s.id = m.id "
+                                          "WHERE labels LIKE '%,STARRED,%'").fetchone()[0]
+        plan = Plan(secrets.token_urlsafe(16), "onedrive-folder", folder, picked[:MEDIA_LIMIT], summary, description)
+        state.plans[plan.token] = plan
+        return render(request, "_od_plan.html", plan=plan)
+
+    @app.post("/onedrive/send/{token}/folder", response_class=HTMLResponse, dependencies=[Depends(csrf)])
+    def onedrive_send_folder(request: Request, token: str, what: str = Form("all"), after: str = Form("links")):
+        plan = state.plans.get(token)
+        client_id = load_env(settings.env_path).get("OUTLOOK_CLIENT_ID", "")
+        if plan is None or plan.action != "onedrive-folder" or not client_id:
+            return render(request, "_notice.html", kind="error", text="This dialog expired; drop the mail again.")
+        media_only = what == "media"
+        after = after if after in ("keep", "trash", "links") else "keep"
+        if media_only and after == "trash":
+            return render(request, "_notice.html", kind="error",
+                          text="To move mails to Trash, upload all their attachments (not only photos), "
+                               "so nothing is lost.")
+        del state.plans[token]
+        work = onedrive_job(client_id, plan.ids, plan.description, plan.label or "From Gmail",
+                            media_only=media_only, after=after)
+        changes = after != "keep"
+        job = state.jobs.start(f"Upload to OneDrive › {plan.label or 'From Gmail'}", work,
+                               GOOGLE_HINT if changes else "", action="move" if changes else "copy",
+                               detail=f"{len(plan.ids):,} mails")
+        response = render(request, "_job.html")
+        response.headers["X-Job-Id"] = job.id
+        response.headers["X-Job-Action"] = job.action
+        return response
+
+    def selection_for_move(conn: sqlite3.Connection, kind: str, value: str, ids: str, q: str):
+        if kind == "ids":
+            picked = [i for i in ids.split(",") if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", i)][:50000]
+            return picked, f"{len(picked):,} selected mail{'s' if len(picked) != 1 else ''}"
+        if kind in ("label", "sender", "domain"):
+            return (source_ids(conn, kind, value, q),
+                    {"label": f"label {value}", "sender": value, "domain": f"@{value}"}[kind])
+        return [], ""
+
     @app.post("/move/plan", response_class=HTMLResponse, dependencies=[Depends(csrf)])
     def move_plan(request: Request, folder: str = Form(...), kind: str = Form("ids"), value: str = Form(""),
                   ids: str = Form(""), q: str = Form(""), conn: sqlite3.Connection = Depends(db)):
@@ -1383,14 +1611,7 @@ def create_app(settings: Settings, api: GmailApi | None = None, other=None) -> F
         acct = state.other()
         if not acct.configured:
             return render(request, "_notice.html", kind="error", text="Connect the other account first (right side).")
-        if kind == "ids":
-            picked = [i for i in ids.split(",") if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", i)][:50000]
-            description = f"{len(picked):,} selected mail{'s' if len(picked) != 1 else ''}"
-        elif kind in ("label", "sender", "domain"):
-            picked = source_ids(conn, kind, value, q)
-            description = {"label": f"label {value}", "sender": value, "domain": f"@{value}"}[kind]
-        else:
-            picked, description = [], ""
+        picked, description = selection_for_move(conn, kind, value, ids, q)
         if not picked:
             return render(request, "_notice.html", kind="error", text="Select some mail first.")
         summary = store.summarize_ids(conn, picked, top=6)
