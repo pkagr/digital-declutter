@@ -4,7 +4,7 @@
   <td><strong>{{ g.key or "(none)" }}</strong>{% if g.name and by == "sender" %} <span class="muted">{{ g.name }}</span>{% endif %}
     {% if by == "domain" %}<span class="tag">{{ g.senders }} sender{{ "s" if g.senders != 1 }}</span>{% endif %}
     {% if g.unsub %}<span class="tag">unsubscribe</span>{% endif %}
-    {% if g.starred %}<span class="tag">★ {{ g.starred }}</span>{% endif %}
+    {% include "_unstar_group.html" %}
     {% if g.important %}<span class="tag">important {{ g.important }}</span>{% endif %}</td>
   <td class="num">{{ "{:,}".format(g.count) }}</td>
   <td class="num">{{ g.size|size }}</td>

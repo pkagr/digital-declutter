@@ -522,7 +522,11 @@ document.body.addEventListener("setup-saved", () => setTimeout(() => location.re
 // Unstarred mail can now be selected: unlock its rows in place; full views reload to update their panels.
 document.body.addEventListener("mail-unstarred", (e) => {
   const { ids = [], bulk = false } = e.detail || {};
-  if (bulk || document.querySelector(".msgmain")) { setTimeout(() => location.reload(), 600); return; }
+  const asked = e.target && e.target.closest ? e.target : null;
+  if ((bulk && asked && asked.closest("[data-reload]")) || document.querySelector(".msgmain")) {
+    setTimeout(() => location.reload(), 600);
+    return;
+  }
   const preview = document.querySelector("#modal[open] .preview");
   if (preview && ids.length === 1) {
     setTimeout(() => htmx.ajax("GET", `/message/${ids[0]}/preview`, { target: "#modal-body", swap: "innerHTML" }), 600);

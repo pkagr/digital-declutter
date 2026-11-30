@@ -576,6 +576,8 @@ def test_unstar_lets_a_starred_mail_be_trashed(app_client, db):
     client, api, app = app_client
     page = client.get("/mail?scope=deals@shop.com").text
     assert "☆ Unstar" in page and "Unstar all starred" in page
+    assert "★ 1 · ☆ Unstar" in client.get("/groups").text  # right on the sender's row
+    assert "★ 1 · ☆ Unstar" in client.get("/suggestions?only=keep").text
     client.post("/selection/plan", data={"kind": "ids", "ids": "b", "action": "trash"})
     assert not any(p.ids for p in app.state.plans.values())  # starred b is never selected
 

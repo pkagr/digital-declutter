@@ -12,7 +12,7 @@
 {% set ns = namespace(starred=0) %}{% for m in rows %}{% if ',STARRED,' in m.labels %}{% set ns.starred = ns.starred + 1 %}{% endif %}{% endfor %}
 {% set starred_here = ns.starred %}
 {% if starred_here %}<p class="small">★ {{ starred_here }} starred mail{{ "s" if starred_here != 1 }} here {{ "is" if starred_here == 1 else "are" }} always kept.
-  <button type="button" class="small-btn unstar" data-own-ids hx-post="/unstar" hx-swap="outerHTML"
+  <button type="button" class="small-btn unstar" data-own-ids data-reload hx-post="/unstar" hx-swap="outerHTML"
           hx-vals='{"scope": {{ scope|tojson|forceescape }}, "topic": {{ topic|tojson|forceescape }}}'
           hx-confirm="Remove the star from every starred mail from {{ scope }}{{ ' about ' ~ topic if topic }}? They can then be selected for Trash. You can star them again in Gmail.">☆ Unstar all starred</button></p>{% endif %}
 {% if topic %}<p class="muted small">From {{ scope }}. <a href="/mail?scope={{ scope|urlencode }}">See all mail from {{ scope }}</a></p>{% endif %}

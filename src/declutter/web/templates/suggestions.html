@@ -43,7 +43,7 @@
     {% for g in rows %}
     <tr {{ 'class=queued' if g.key in queued }} data-size="{{ g.size }}" data-count="{{ g.count }}" data-last="{{ g.last or 0 }}" data-unsub="{{ 1 if g.unsub else 0 }}">
       <td class="chk"><input type="checkbox" name="key" value="{{ g.key }}"></td>
-      <td><strong>{{ g.key }}</strong>{% if g.key in queued %} <span class="tag statustag queuedtag">in queue</span>{% endif %}{% if g.name and by == "sender" %}<div class="muted small">{{ g.name }}</div>{% endif %}</td>
+      <td><strong>{{ g.key }}</strong>{% if g.key in queued %} <span class="tag statustag queuedtag">in queue</span>{% endif %}{% if g.name and by == "sender" %}<div class="muted small">{{ g.name }}</div>{% endif %}{% include "_unstar_group.html" %}</td>
       <td class="num">{{ "{:,}".format(g.count) }}</td><td class="num">{{ g.size|size }}</td>
       <td class="small nowrap hide-sm">{{ g.first|years(g.last) }}</td>
       <td class="small muted">{% if g.category %}<span class="tag kind">{{ g.category }}</span> {% endif %}{{ g.reason }}

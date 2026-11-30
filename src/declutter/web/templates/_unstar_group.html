@@ -1,0 +1,6 @@
+{% if g.starred %}{% set scope_ = g.key if by == "sender" else "@" ~ g.key %}
+<button type="button" class="small-btn unstar" data-own-ids hx-post="/unstar" hx-swap="outerHTML"
+        hx-vals='{"scope": {{ scope_|tojson|forceescape }}}'
+        hx-confirm="Remove the star from the {{ g.starred }} starred mail{{ 's' if g.starred != 1 }} from {{ scope_ }}? They can then be selected for Trash. You can star them again in Gmail."
+        title="Starred mail is never trashed. Unstar it to be able to clean it up.">★ {{ g.starred }} · ☆ Unstar</button>
+{% endif %}
