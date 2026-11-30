@@ -29,3 +29,24 @@ def test_demo_builds_a_browsable_mailbox_and_refuses_real_data(tmp_path, db, set
     assert store.overview(conn)["total"][0] > 5000
     with pytest.raises(SystemExit):
         cli.main(["--home", str(settings.home), "demo"])
+
+
+def test_start_status_stop_runs_the_ui_in_the_background(tmp_path):
+    import socket
+
+    from declutter import service
+    from declutter.config import Settings
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.load(tmp_path / "home")
+    started, message = service.start(settings, port)
+    try:
+        assert started and f"127.0.0.1:{port}" in message, message
+        assert "Running at" in service.status(settings)
+        assert service.start(settings, port)[1].startswith("Already running")
+        stopped, message = service.stop(settings)
+        assert stopped and "Stopped" in message
+        assert service.status(settings).startswith("Not running") and not (settings.home / "ui.pid").exists()
+    finally:
+        service.stop(settings, force=True)

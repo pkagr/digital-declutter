@@ -24,3 +24,7 @@ senders*.txt
 .DS_Store
 .idea/
 .vscode/
+
+# Background UI (when the data folder is inside the repo)
+ui.pid
+ui.log

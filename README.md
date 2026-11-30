@@ -73,6 +73,21 @@ and these steps:
 
 When the scan has run, the app opens on **Suggestions** from then on.
 
+### Starting and stopping
+
+`declutter ui` runs in the terminal until you press Ctrl-C. To run it in the background instead (it keeps
+running after you close the terminal):
+
+```bash
+./declutter.sh start      # or: declutter start [--open] [--port 8765]
+./declutter.sh status     # address, and the job running right now, if any
+./declutter.sh stop       # refuses while a scan/move/upload runs; --force to stop anyway
+./declutter.sh restart    # e.g. after git pull
+```
+
+If your data folder isn't the default `~/.digital-declutter`, set it once, e.g. in `~/.zshrc`:
+`export DECLUTTER_HOME=~/path/to/data`. The log is `ui.log` in the data folder.
+
 ## Everyday use
 
 1. **Suggestions** — senders grouped into *delete*, *review* and *keep*, each with a reason and a kind

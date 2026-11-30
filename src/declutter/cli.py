@@ -175,6 +175,44 @@ def cmd_demo(args, settings: Settings, _api: GmailApi) -> None:
     print(f"Next: declutter --home {settings.home} ui")
 
 
+def cmd_start(args, settings: Settings, _api: GmailApi) -> None:
+    from . import service
+
+    started, message = service.start(settings, args.port)
+    print(message)
+    state = service.read_state(settings)
+    if state and args.open:
+        import webbrowser
+        webbrowser.open(f"http://127.0.0.1:{state['port']}")
+    if not started and not state:
+        sys.exit(1)
+
+
+def cmd_stop(args, settings: Settings, _api: GmailApi) -> None:
+    from . import service
+
+    stopped, message = service.stop(settings, force=args.force)
+    print(message)
+    if not stopped and message != "Not running.":
+        sys.exit(1)
+
+
+def cmd_status(args, settings: Settings, _api: GmailApi) -> None:
+    from . import service
+
+    print(service.status(settings))
+
+
+def cmd_restart(args, settings: Settings, _api: GmailApi) -> None:
+    from . import service
+
+    state = service.read_state(settings)
+    stopped, message = service.stop(settings, force=args.force)
+    if state and not stopped:
+        sys.exit(message)
+    print(service.start(settings, args.port or (state or {}).get("port", 8765))[1])
+
+
 def cmd_ui(args, settings: Settings, _api: GmailApi) -> None:
     import uvicorn
 
@@ -235,6 +273,19 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("demo", help="fill an empty --home with a synthetic mailbox to try the UI")
     p.set_defaults(func=cmd_demo)
 
+    p = sub.add_parser("start", help="run the web UI in the background (keeps running after you close the terminal)")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--open", action="store_true", help="also open it in your browser")
+    p.set_defaults(func=cmd_start)
+    p = sub.add_parser("stop", help="stop the background web UI")
+    p.add_argument("--force", action="store_true", help="stop even if a job (scan, move, upload) is running")
+    p.set_defaults(func=cmd_stop)
+    p = sub.add_parser("status", help="is the background web UI running, and on which address")
+    p.set_defaults(func=cmd_status)
+    p = sub.add_parser("restart", help="stop and start the background web UI (e.g. after an upgrade)")
+    p.add_argument("--port", type=int, default=0, help="default: the port it was running on")
+    p.add_argument("--force", action="store_true", help="restart even if a job is running")
+    p.set_defaults(func=cmd_restart)
     p = sub.add_parser("ui", help="open the local web UI")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true")
